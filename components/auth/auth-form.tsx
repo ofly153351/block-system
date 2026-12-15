@@ -8,22 +8,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { authContent } from "../../features/auth/content";
 import { loginFormSchema, registerFormSchema, type LoginInput, type RegisterInput } from "../../features/auth/schemas";
-import type { AuthApiErrorBody } from "../../features/auth/types";
+import type { AuthApiErrorBody, AuthFormValues } from "../../features/auth/types";
 import { AuthApiError } from "../../features/auth/services/auth-api";
 import { useLoginMutation, useRegisterMutation } from "../../features/auth/hooks/use-auth";
 import { appContent } from "../../app/content";
 
 type AuthMode = "login" | "register";
-type FormValues = {
-  name: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-  termsAccepted: boolean;
-  remember: boolean;
-};
 
-const defaults: FormValues = {
+const defaults: AuthFormValues = {
   name: "",
   email: "",
   password: "",
@@ -33,14 +25,14 @@ const defaults: FormValues = {
 };
 
 function applyServerFieldErrors(
-  setError: UseFormSetError<FormValues>,
+  setError: UseFormSetError<AuthFormValues>,
   fields: AuthApiErrorBody["fields"],
 ) {
   if (!fields) return 0;
   let count = 0;
   for (const [key, message] of Object.entries(fields)) {
     if (["name", "email", "password", "confirmPassword", "termsAccepted"].includes(key)) {
-      setError(key as keyof FormValues, { type: "server", message });
+      setError(key as keyof AuthFormValues, { type: "server", message });
       count += 1;
     }
   }
@@ -56,8 +48,8 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const schema = registering ? registerFormSchema : loginFormSchema;
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema) as unknown as Resolver<FormValues>,
+  const form = useForm<AuthFormValues>({
+    resolver: zodResolver(schema) as unknown as Resolver<AuthFormValues>,
     defaultValues: defaults,
     mode: "onSubmit",
   });
@@ -66,7 +58,7 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
   const hasRequirement = /[0-9!@#$%^&*(),.?":{}|<>_\-+=]/.test(password);
   const busy = loginMutation.isPending || registerMutation.isPending;
 
-  async function submit(values: FormValues) {
+  async function submit(values: AuthFormValues) {
     try {
       if (registering) {
         const input: RegisterInput = {
@@ -112,13 +104,13 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
     }
   }
 
-  function onInvalid(errors: FieldErrors<FormValues>) {
+  function onInvalid(errors: FieldErrors<AuthFormValues>) {
     const count = Object.keys(errors).length;
     if (registering && count > 0) toast.error(content.errors.validationSummary(count));
   }
 
-  const inputClass = (name: keyof FormValues) => `auth-input${form.formState.errors[name] ? " has-error" : ""}`;
-  const errorText = (name: keyof FormValues) => form.formState.errors[name]?.message;
+  const inputClass = (name: keyof AuthFormValues) => `auth-input${form.formState.errors[name] ? " has-error" : ""}`;
+  const errorText = (name: keyof AuthFormValues) => form.formState.errors[name]?.message;
   const passwordField = (
     name: "password" | "confirmPassword",
     label: string,

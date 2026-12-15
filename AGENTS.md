@@ -169,6 +169,7 @@ Use only the following API endpoints. Do not invent additional routes or change 
 5. Keep changes scoped to the requested task.
 6. Run relevant tests and verify affected screens before reporting completion.
 7. Report changed files, implementation details, and test results accurately.
+8. Keep reusable feature types, including form values and API types, in the feature's central `types.ts`; import them into components instead of redeclaring local types. Use `.ts` for files without JSX and `.tsx` only when JSX is present.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
