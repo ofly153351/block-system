@@ -11,6 +11,12 @@ describe("protected route proxy", () => {
     expect(response?.headers.get("location")).toBe("http://localhost:3000/login");
   });
 
+  it("redirects unauthenticated role-based page routes to sign-in", () => {
+    const response = proxy(new NextRequest("http://localhost:3000/admin/pages"));
+
+    expect(response?.headers.get("location")).toBe("http://localhost:3000/login");
+  });
+
   it("allows requests carrying the auth session cookie through to server validation", () => {
     const request = new NextRequest("http://localhost:3000/admin/users", {
       headers: { cookie: `${SESSION_COOKIE}=opaque-session-token` },

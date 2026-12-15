@@ -5,6 +5,7 @@ All endpoints are implemented with Next.js App Router Route Handlers in this app
 ## Shared behavior
 
 - JSON responses use `Cache-Control: no-store`.
+- Role values are plain text: `user`, `superadmin`, `editor`, and `viewer`.
 - Mutating requests (`POST`) require an `Origin` header whose origin exactly matches the request URL origin. Missing, malformed, or cross-origin values receive `403 ORIGIN_FORBIDDEN`.
 - `POST` requests require `Content-Type: application/json`. Request bodies are limited to 16 KiB.
 - Error responses use this envelope:
@@ -25,7 +26,7 @@ All endpoints are implemented with Next.js App Router Route Handlers in this app
 
 ## `POST /api/auth/register`
 
-Create an account. Authentication is not required. The server always assigns `General User` and `Active`; role/status fields are not accepted from callers.
+Create an account. Authentication is not required. The server always assigns `user` and `Active`; role/status fields are not accepted from callers.
 
 ### Request
 
@@ -56,7 +57,7 @@ Validation:
     "id": "c4967b12-77fc-4da5-baf5-e38ed1c8515f",
     "name": "Riley Editor",
     "email": "riley@example.com",
-    "role": "General User",
+    "role": "user",
     "status": "Active",
     "createdAt": 1797312000000
   }
@@ -101,7 +102,7 @@ Headers: `Content-Type: application/json`, `Accept: application/json`, and same-
     "id": "c4967b12-77fc-4da5-baf5-e38ed1c8515f",
     "name": "Riley Editor",
     "email": "riley@example.com",
-    "role": "General User",
+    "role": "user",
     "status": "Active",
     "createdAt": 1797312000000
   }
@@ -132,7 +133,7 @@ Return the current authenticated user's safe profile. The `block_system_session`
     "id": "c4967b12-77fc-4da5-baf5-e38ed1c8515f",
     "name": "Riley Editor",
     "email": "riley@example.com",
-    "role": "General User",
+    "role": "user",
     "status": "Active",
     "createdAt": 1797312000000
   }

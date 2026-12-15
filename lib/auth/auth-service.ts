@@ -138,7 +138,7 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
         name: data.name,
         email: data.email,
         passwordHash: await bcrypt.hash(data.password, rounds),
-        role: "General User" as const,
+        role: "user" as const,
         status: "Active" as const,
         createdAt: timestamp,
       };
@@ -152,7 +152,7 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
 
     async login(input: LoginInput, lifetimeMs?: number) {
       const data = loginSchema.parse(input);
-      const user = repository.findUserByEmail(data.email);
+      const user = repository.findUserByEmail(data.identifier) ?? repository.findUserByUsername(data.identifier);
       const passwordHash = user?.passwordHash ?? await dummyHash;
       const passwordMatches = await bcrypt.compare(data.password, passwordHash);
       if (!user || !passwordMatches || user.status !== "Active") {

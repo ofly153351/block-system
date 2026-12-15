@@ -27,7 +27,7 @@ describe("authentication persistence", () => {
       termsAccepted: true,
     });
     const login = await firstService.login({
-      email: "persistent@example.com",
+      identifier: "persistent@example.com",
       password: "secure-pass-9",
       remember: false,
     });
@@ -39,6 +39,7 @@ describe("authentication persistence", () => {
     const user = reopenedRepository.findUserById(registered.id);
 
     expect(user?.email).toBe("persistent@example.com");
+    expect(reopenedDatabase.pragma("user_version", { simple: true })).toBe(2);
     expect(reopenedService.getCurrentUser(login.sessionToken)?.id).toBe(registered.id);
     expect(reopenedDatabase.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get()).toBeUndefined();
     expect(reopenedDatabase.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'auth_rate_limits'").get()).toBeUndefined();
@@ -65,10 +66,10 @@ describe("authentication persistence", () => {
     const migratedRepository = createAuthRepository(migratedDatabase);
     const tables = migratedDatabase.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[];
 
-    expect(migratedRepository.findUserById("preserve-user")?.email).toBe("preserve@example.com");
+    expect(migratedRepository.findUserById("preserve-user")).toMatchObject({ email: "preserve@example.com", role: "user" });
     expect(tables.map(({ name }) => name)).not.toContain("sessions");
     expect(tables.map(({ name }) => name)).not.toContain("auth_rate_limits");
-    expect(migratedDatabase.pragma("user_version", { simple: true })).toBe(1);
+    expect(migratedDatabase.pragma("user_version", { simple: true })).toBe(2);
     migratedDatabase.close();
   });
 });

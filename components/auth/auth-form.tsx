@@ -12,12 +12,14 @@ import type { AuthApiErrorBody, AuthFormValues } from "../../features/auth/types
 import { AuthApiError } from "../../features/auth/services/auth-api";
 import { useLoginMutation, useRegisterMutation } from "../../features/auth/hooks/use-auth";
 import { appContent } from "../../app/content";
+import { rolePagesPath } from "../../features/auth/role-routes";
 
 type AuthMode = "login" | "register";
 
 const defaults: AuthFormValues = {
   name: "",
   email: "",
+  identifier: "",
   password: "",
   confirmPassword: "",
   termsAccepted: false,
@@ -31,7 +33,7 @@ function applyServerFieldErrors(
   if (!fields) return 0;
   let count = 0;
   for (const [key, message] of Object.entries(fields)) {
-    if (["name", "email", "password", "confirmPassword", "termsAccepted"].includes(key)) {
+    if (["name", "email", "identifier", "password", "confirmPassword", "termsAccepted"].includes(key)) {
       setError(key as keyof AuthFormValues, { type: "server", message });
       count += 1;
     }
@@ -74,13 +76,12 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
       }
 
       const input: LoginInput = {
-        email: values.email,
+        identifier: values.identifier,
         password: values.password,
         remember: values.remember,
       };
       const user = await loginMutation.mutateAsync(input);
-      if (user.role === "Super Admin") router.replace("/admin/users");
-      else router.replace("/pages");
+      router.replace(rolePagesPath(user.role));
     } catch (error) {
       const apiError = error instanceof AuthApiError ? error : undefined;
       if (apiError?.code === "EMAIL_EXISTS" && registering) {
@@ -88,7 +89,7 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
         form.setError("email", { type: "server", message });
         toast.error(message);
       } else if (apiError?.status === 401 && !registering) {
-        form.setError("email", { type: "server", message: content.alerts.invalidCredentials });
+        form.setError("identifier", { type: "server", message: content.alerts.invalidCredentials });
         form.setError("password", { type: "server", message: content.alerts.invalidCredentials });
         toast.error(content.alerts.invalidCredentialsPreserved);
       } else {
@@ -177,18 +178,18 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
               </div>
             )}
             <div className="auth-field">
-              <label htmlFor="email">{content.fields.email}</label>
+              <label htmlFor={registering ? "email" : "identifier"}>{registering ? content.fields.email : content.fields.identifier}</label>
               <input
-                id="email"
-                className={inputClass("email")}
-                type="email"
-                autoComplete="email"
+                id={registering ? "email" : "identifier"}
+                className={inputClass(registering ? "email" : "identifier")}
+                type={registering ? "email" : "text"}
+                autoComplete={registering ? "email" : "username"}
                 required
-                aria-invalid={Boolean(form.formState.errors.email)}
-                aria-describedby={errorText("email") ? "email-error" : undefined}
-                {...form.register("email")}
+                aria-invalid={Boolean(form.formState.errors[registering ? "email" : "identifier"])}
+                aria-describedby={errorText(registering ? "email" : "identifier") ? `${registering ? "email" : "identifier"}-error` : undefined}
+                {...form.register(registering ? "email" : "identifier")}
               />
-              {errorText("email") && <p className="field-error" id="email-error">{errorText("email")}</p>}
+              {errorText(registering ? "email" : "identifier") && <p className="field-error" id={`${registering ? "email" : "identifier"}-error`}>{errorText(registering ? "email" : "identifier")}</p>}
             </div>
             {passwordField("password", content.fields.password, registering ? "new-password" : "current-password", showPassword, () => setShowPassword((visible) => !visible))}
             {registering && (

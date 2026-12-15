@@ -1,6 +1,7 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { WorkspaceLoading } from "../../features/auth/components/workspace-loading";
-import { WorkspacePanel } from "../../features/auth/components/workspace-panel";
+import { rolePagesPath } from "../../features/auth/role-routes";
 import { requireServerAuthUser } from "../../lib/auth/server";
 
 export default function Pages() {
@@ -13,5 +14,5 @@ export default function Pages() {
 
 async function AuthenticatedPages() {
   const user = await requireServerAuthUser();
-  return <WorkspacePanel initialUser={user} area="pages" />;
+  return redirect(rolePagesPath(user.role));
 }

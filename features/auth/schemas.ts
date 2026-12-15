@@ -31,14 +31,14 @@ export const registerSchema = z
 
 export const loginSchema = z
   .object({
-    email: emailSchema,
+    identifier: z.string().trim().min(1, { error: authContent.errors.identifierRequired }).max(254, { error: authContent.errors.identifierTooLong }),
     password: passwordLengthSchema,
     remember: z.boolean().optional().default(false),
   })
   .strict();
 
 export const loginFormSchema = z.object({
-  email: emailSchema,
+  identifier: z.string().trim().min(1, { error: authContent.errors.identifierRequired }).max(254, { error: authContent.errors.identifierTooLong }),
   password: passwordLengthSchema,
   remember: z.boolean(),
 });

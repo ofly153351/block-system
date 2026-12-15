@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { WorkspaceLoading } from "../features/auth/components/workspace-loading";
+import { rolePagesPath } from "../features/auth/role-routes";
 import { requireServerAuthUser } from "../lib/auth/server";
 
 export default function Home() {
@@ -13,5 +14,5 @@ export default function Home() {
 
 async function AuthenticatedHome() {
   const user = await requireServerAuthUser();
-  return redirect(user.role === "Super Admin" ? "/admin/users" : "/pages");
+  return redirect(rolePagesPath(user.role));
 }

@@ -1,9 +1,10 @@
-export type AuthRole = "General User" | "Super Admin" | "Editor" | "Viewer";
+export type AuthRole = "user" | "superadmin" | "editor" | "viewer";
 export type AuthStatus = "Active" | "Inactive";
 
 export type AuthFormValues = {
   name: string;
   email: string;
+  identifier: string;
   password: string;
   confirmPassword: string;
   termsAccepted: boolean;

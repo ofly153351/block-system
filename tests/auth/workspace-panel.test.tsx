@@ -15,7 +15,7 @@ const viewer: AuthUser = {
   id: "user-1",
   name: "Riley Editor",
   email: "riley@example.com",
-  role: "Viewer",
+  role: "viewer",
   status: "Active",
   createdAt: 1,
 };
@@ -30,6 +30,16 @@ function renderWorkspace(user: AuthUser) {
   );
 }
 
+function renderAdmin(user: AuthUser) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <WorkspacePanel initialUser={user} area="userManagement" />
+      <Toaster />
+    </QueryClientProvider>,
+  );
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -37,6 +47,16 @@ afterEach(() => {
 });
 
 describe("authenticated workspace", () => {
+  it("renders the admin sidebar and user directory layout", () => {
+    const admin = { ...viewer, role: "superadmin" as const };
+    renderAdmin(admin);
+
+    expect(screen.getByRole("navigation", { name: "Admin navigation" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Pages & Sharing" })).toHaveAttribute("href", "/admin/pages");
+    expect(screen.getByRole("heading", { name: "User Management" })).toBeInTheDocument();
+    expect(screen.getByText("No users found")).toBeInTheDocument();
+  });
+
   it("shows a Viewer read-only state without administrative navigation", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ user: viewer }), {
       status: 200,

@@ -23,17 +23,19 @@ Before modifying UI, read `DESIGN.md` and `tailwind.config.js`. Follow the exist
 
 | Role | Permissions |
 |---|---|
-| Super Admin | Manage all users and pages. |
-| General User | Create, edit, publish, delete, and share owned pages. |
-| Editor | Edit pages shared with Editor permission. |
-| Viewer | Read-only access to permitted pages. |
+| `superadmin` | Manage all users and pages. |
+| `user` | Create, edit, publish, delete, and share owned pages. |
+| `editor` | Edit pages shared with Editor permission. |
+| `viewer` | Read-only access to permitted pages. |
+
+Persist role values as the plain text strings `user`, `superadmin`, `editor`, and `viewer`.
 
 **Rules:**
 - Page owners can share pages with Editor or Viewer permissions.
 - Enforce permissions in both UI and API. Hiding buttons alone is not authorization.
 - Viewers must never see editing controls, drag handles, insert buttons, or publishing actions.
-- Super Admin can access all workspace pages and user management.
-- General Users must not access User Management.
+- `superadmin` can access all workspace pages and user management.
+- `user` must not access User Management.
 - Published pages must support public read-only access through `/p/:slug`.
 
 ## 4. Authentication & Validation
@@ -141,8 +143,8 @@ Use only the following API endpoints. Do not invent additional routes or change 
 | POST | `/api/blocks/:id/move` | Move block (`parent_id`, `after_id`, `version`) |
 | DELETE | `/api/blocks/:id` | Delete block and its descendants |
 | POST | `/api/uploads` | Upload image |
-| GET | `/api/users` | List users (Super Admin) |
-| PATCH | `/api/users/:id` | Update user (Super Admin) |
+| GET | `/api/users` | List users (`superadmin`) |
+| PATCH | `/api/users/:id` | Update user (`superadmin`) |
 | GET | `/api/public/:slug` | Retrieve a published page for public read-only access |
 
 ### API Rules

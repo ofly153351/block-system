@@ -36,7 +36,7 @@ beforeAll(async () => {
 });
 
 describe("authentication route handlers", () => {
-  it("registers an active General User without returning the password hash", async () => {
+  it("registers an active user without returning the password hash", async () => {
     const response = await registerPost(request("/api/auth/register", "POST", {
       name: "Riley Editor",
       email: "RILEY@example.com",
@@ -46,7 +46,7 @@ describe("authentication route handlers", () => {
     const body = await response.json();
 
     expect(response.status).toBe(201);
-    expect(body.user).toMatchObject({ name: "Riley Editor", email: "riley@example.com", role: "General User", status: "Active" });
+    expect(body.user).toMatchObject({ name: "Riley Editor", email: "riley@example.com", role: "user", status: "Active" });
     expect(body.user).not.toHaveProperty("passwordHash");
     const storedPassword = database.prepare("SELECT password_hash FROM users WHERE email = ?").get("riley@example.com") as { password_hash: string };
     expect(bcrypt.getRounds(storedPassword.password_hash)).toBeGreaterThanOrEqual(10);
@@ -57,7 +57,7 @@ describe("authentication route handlers", () => {
       name: "Admin",
       email: "attacker@example.com",
       password: "secure-pass-9",
-      role: "Super Admin",
+      role: "superadmin",
     }));
     const csrfResponse = await registerPost(request("/api/auth/register", "POST", {
       name: "Attacker",
@@ -111,7 +111,7 @@ describe("authentication route handlers", () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
       const response = await loginPost(request("/api/auth/login", "POST", {
-        email: "riley@example.com",
+        identifier: "riley@example.com",
         password: "secure-pass-9",
         remember: true,
       }));
@@ -135,7 +135,7 @@ describe("authentication route handlers", () => {
 
   it("expires a non-remembered cookie with the server session", async () => {
     const response = await loginPost(request("/api/auth/login", "POST", {
-      email: "riley@example.com",
+      identifier: "riley@example.com",
       password: "secure-pass-9",
       remember: false,
     }));
@@ -154,7 +154,7 @@ describe("authentication route handlers", () => {
       termsAccepted: true,
     }));
     const login = await loginPost(request("/api/auth/login", "POST", {
-      email: "stateless@example.com",
+      identifier: "stateless@example.com",
       password: "secure-pass-9",
       remember: false,
     }));
@@ -173,8 +173,8 @@ describe("authentication route handlers", () => {
   });
 
   it("returns the same generic login error for existing and missing accounts", async () => {
-    const existing = await loginPost(request("/api/auth/login", "POST", { email: "riley@example.com", password: "bad-password-0" }));
-    const missing = await loginPost(request("/api/auth/login", "POST", { email: "absent@example.com", password: "bad-password-0" }));
+    const existing = await loginPost(request("/api/auth/login", "POST", { identifier: "riley@example.com", password: "bad-password-0" }));
+    const missing = await loginPost(request("/api/auth/login", "POST", { identifier: "absent@example.com", password: "bad-password-0" }));
 
     expect(existing.status).toBe(401);
     expect(missing.status).toBe(401);
@@ -190,14 +190,14 @@ describe("authentication route handlers", () => {
     const headers = { ...sameOrigin, "x-real-ip": "203.0.113.201" };
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const response = await loginPost(request("/api/auth/login", "POST", {
-        email: "unknown@example.com",
+        identifier: "unknown@example.com",
         password: "invalid-pass-9",
       }, headers));
       expect(response.status).toBe(401);
     }
 
     const limited = await loginPost(request("/api/auth/login", "POST", {
-      email: "unknown@example.com",
+      identifier: "unknown@example.com",
       password: "invalid-pass-9",
     }, headers));
 

@@ -17,8 +17,12 @@ describe("authentication input schemas", () => {
     }
   });
 
-  it("validates login fields without applying the registration password complexity rule", () => {
-    expect(loginFormSchema.safeParse({ email: "riley@example.com", password: "12345678", remember: false }).success).toBe(true);
+  it("accepts a username as the login identifier", () => {
+    expect(loginFormSchema.safeParse({ identifier: "Riley Editor", password: "12345678", remember: false }).success).toBe(true);
+  });
+
+  it("accepts an email address as the login identifier", () => {
+    expect(loginFormSchema.safeParse({ identifier: "riley@example.com", password: "12345678", remember: false }).success).toBe(true);
   });
 
   it("normalizes registration name and email", () => {
@@ -38,7 +42,7 @@ describe("authentication input schemas", () => {
       name: "Riley Editor",
       email: "riley@example.com",
       password: "secure-pass-9",
-      role: "Super Admin",
+      role: "superadmin",
     });
 
     expect(parsed.success).toBe(false);
@@ -68,7 +72,7 @@ describe("authentication input schemas", () => {
   });
 
   it("accepts the remember-session choice only as a boolean", () => {
-    expect(loginSchema.safeParse({ email: "riley@example.com", password: "valid-password-9", remember: true }).success).toBe(true);
-    expect(loginSchema.safeParse({ email: "riley@example.com", password: "valid-password-9", remember: "true" }).success).toBe(false);
+    expect(loginSchema.safeParse({ identifier: "riley@example.com", password: "valid-password-9", remember: true }).success).toBe(true);
+    expect(loginSchema.safeParse({ identifier: "riley@example.com", password: "valid-password-9", remember: "true" }).success).toBe(false);
   });
 });
