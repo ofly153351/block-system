@@ -22,6 +22,7 @@ function request(path: string, method: string, body?: unknown, headers: Record<s
 
 beforeAll(async () => {
   process.env.AUTH_DATABASE_PATH = ":memory:";
+  vi.stubEnv("AUTH_JWT_SECRET", "test-jwt-secret-with-more-than-thirty-two-bytes");
   const registerRoute = await import("../../app/api/auth/register/route");
   const loginRoute = await import("../../app/api/auth/login/route");
   const meRoute = await import("../../app/api/auth/me/route");
@@ -123,10 +124,12 @@ describe("authentication route handlers", () => {
       expect(cookie?.sameSite).toBe("lax");
       expect(cookie?.path).toBe("/");
       expect(cookie?.maxAge).toBe(14 * 24 * 60 * 60);
+      expect(cookie?.value.split(".")).toHaveLength(3);
       expect(body).not.toHaveProperty("sessionToken");
       expect(JSON.stringify(body)).not.toContain(cookie?.value);
     } finally {
       vi.unstubAllEnvs();
+      vi.stubEnv("AUTH_JWT_SECRET", "test-jwt-secret-with-more-than-thirty-two-bytes");
     }
   });
 
@@ -143,9 +146,15 @@ describe("authentication route handlers", () => {
     expect(cookie?.maxAge).toBeUndefined();
   });
 
-  it("returns the safe profile for a valid session and invalidates it on logout", async () => {
+  it("clears the JWT cookie on logout while the signed token remains valid until expiry", async () => {
+    await registerPost(request("/api/auth/register", "POST", {
+      name: "Stateless User",
+      email: "stateless@example.com",
+      password: "secure-pass-9",
+      termsAccepted: true,
+    }));
     const login = await loginPost(request("/api/auth/login", "POST", {
-      email: "riley@example.com",
+      email: "stateless@example.com",
       password: "secure-pass-9",
       remember: false,
     }));
@@ -156,11 +165,11 @@ describe("authentication route handlers", () => {
     const afterLogout = await currentUserGet(request("/api/auth/me", "GET", undefined, { cookie: `${SESSION_COOKIE}=${token}` }));
 
     expect(me.status).toBe(200);
-    expect(meBody.user.email).toBe("riley@example.com");
+    expect(meBody.user.email).toBe("stateless@example.com");
     expect(meBody.user).not.toHaveProperty("passwordHash");
     expect(logout.status).toBe(200);
     expect(logout.cookies.get(SESSION_COOKIE)?.maxAge).toBe(0);
-    expect(afterLogout.status).toBe(401);
+    expect(afterLogout.status).toBe(200);
   });
 
   it("returns the same generic login error for existing and missing accounts", async () => {
@@ -197,4 +206,7 @@ describe("authentication route handlers", () => {
   });
 });
 
-afterAll(() => database?.close());
+afterAll(() => {
+  database?.close();
+  vi.unstubAllEnvs();
+});

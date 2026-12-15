@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuthRepository } from "../../lib/db/auth-repository";
 import { createAuthService } from "../../lib/auth/auth-service";
 
@@ -11,6 +10,7 @@ let repository: ReturnType<typeof createAuthRepository>;
 let now: number;
 
 beforeEach(() => {
+  vi.stubEnv("AUTH_JWT_SECRET", "test-jwt-secret-with-more-than-thirty-two-bytes");
   database = new Database(":memory:");
   repository = createAuthRepository(database);
   now = Date.now();
@@ -20,7 +20,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => database.close());
+afterEach(() => {
+  database.close();
+  vi.unstubAllEnvs();
+});
 
 describe("authentication service", () => {
   it("registers normalized users with a password hash and default role", async () => {
@@ -45,6 +48,50 @@ describe("authentication service", () => {
       .rejects.toMatchObject({ status: 409, code: "EMAIL_EXISTS" });
   });
 
+  it("issues a signed JWT without persisting a server-side session", async () => {
+    await service.register({ name: "Riley", email: "riley@example.com", password: "secure-pass-9", termsAccepted: true });
+    const login = await service.login({ email: "riley@example.com", password: "secure-pass-9", remember: false });
+    const payload = JSON.parse(Buffer.from(login.sessionToken.split(".")[1], "base64url").toString("utf8")) as Record<string, unknown>;
+    const sessionTable = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get();
+
+    expect(login.sessionToken.split(".")).toHaveLength(3);
+    expect(service.getCurrentUser(login.sessionToken)).toMatchObject({ id: login.user.id, email: "riley@example.com" });
+    expect(payload).toMatchObject({ sub: login.user.id, iss: "block-system", aud: "block-system" });
+    expect(payload).not.toHaveProperty("role");
+    expect(sessionTable).toBeUndefined();
+  });
+
+  it("rejects a JWT with a modified signature or a different signing key", async () => {
+    await service.register({ name: "Riley", email: "riley@example.com", password: "secure-pass-9", termsAccepted: true });
+    const login = await service.login({ email: "riley@example.com", password: "secure-pass-9", remember: false });
+    const [header, payload, signature] = login.sessionToken.split(".");
+    const modifiedSignature = `${signature.slice(0, -1)}${signature.endsWith("A") ? "B" : "A"}`;
+    const otherService = createAuthService(repository, {
+      passwordRounds: 4,
+      now: () => now,
+      jwtSecret: "different-jwt-secret-with-more-than-32-bytes",
+    });
+
+    expect(service.getCurrentUser(`${header}.${payload}.${modifiedSignature}`)).toBeNull();
+    expect(otherService.getCurrentUser(login.sessionToken)).toBeNull();
+  });
+
+  it("rejects a JWT with a non-canonical base64url signature", async () => {
+    await service.register({ name: "Riley", email: "riley@example.com", password: "secure-pass-9", termsAccepted: true });
+    const login = await service.login({ email: "riley@example.com", password: "secure-pass-9", remember: false });
+    const [header, payload, signature] = login.sessionToken.split(".");
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const lastCharacterIndex = alphabet.indexOf(signature.at(-1) ?? "");
+    const alternateSignature = `${signature.slice(0, -1)}${alphabet[lastCharacterIndex + 1]}`;
+
+    expect(Buffer.from(signature, "base64url")).toEqual(Buffer.from(alternateSignature, "base64url"));
+    expect(service.getCurrentUser(`${header}.${payload}.${alternateSignature}`)).toBeNull();
+  });
+
+  it("requires a strong signing secret", () => {
+    expect(() => createAuthService(repository, { jwtSecret: "short" })).toThrow(/at least 32 bytes/);
+  });
+
   it("uses the same invalid-credentials failure for inactive accounts", async () => {
     const user = await service.register({ name: "Riley", email: "riley@example.com", password: "secure-pass-9", termsAccepted: true });
     database.prepare("UPDATE users SET status = 'Inactive' WHERE id = ?").run(user.id);
@@ -53,14 +100,13 @@ describe("authentication service", () => {
       .rejects.toMatchObject({ status: 401, code: "INVALID_CREDENTIALS" });
   });
 
-  it("creates a session with only a hash of the raw token stored", async () => {
+  it("embeds the remembered-session lifetime in the signed JWT", async () => {
     await service.register({ name: "Riley", email: "riley@example.com", password: "secure-pass-9", termsAccepted: true });
     const result = await service.login({ email: "riley@example.com", password: "secure-pass-9", remember: true });
-    const stored = database.prepare("SELECT token_hash, expires_at FROM sessions WHERE user_id = ?").get(result.user.id) as { token_hash: string; expires_at: number };
+    const payload = JSON.parse(Buffer.from(result.sessionToken.split(".")[1], "base64url").toString("utf8")) as { iat: number; exp: number };
 
-    expect(stored.token_hash).toBe(createHash("sha256").update(result.sessionToken).digest("hex"));
-    expect(stored.token_hash).not.toBe(result.sessionToken);
-    expect(stored.expires_at - now).toBe(14 * 24 * 60 * 60 * 1000);
+    expect(payload.exp - payload.iat).toBe(14 * 24 * 60 * 60);
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get()).toBeUndefined();
     expect(result.user).not.toHaveProperty("passwordHash");
   });
 
@@ -84,29 +130,11 @@ describe("authentication service", () => {
     expect(await service.getCurrentUser(login.sessionToken)).toBeNull();
   });
 
-  it("invalidates sessions on logout", async () => {
-    await service.register({ name: "Riley", email: "riley@example.com", password: "secure-pass-9", termsAccepted: true });
-    const login = await service.login({ email: "riley@example.com", password: "secure-pass-9", remember: false });
-
-    service.logout(login.sessionToken);
-
-    expect(await service.getCurrentUser(login.sessionToken)).toBeNull();
-  });
-
   it("rejects a session if the account is deactivated after login", async () => {
     const user = await service.register({ name: "Riley", email: "riley@example.com", password: "secure-pass-9", termsAccepted: true });
     const login = await service.login({ email: "riley@example.com", password: "secure-pass-9", remember: false });
     database.prepare("UPDATE users SET status = 'Inactive' WHERE id = ?").run(user.id);
 
     expect(service.getCurrentUser(login.sessionToken)).toBeNull();
-  });
-
-  it("limits attempts atomically and allows them again after the window expires", () => {
-    expect(repository.consumeRateLimit("login:test", 2, 1_000, now).allowed).toBe(true);
-    expect(repository.consumeRateLimit("login:test", 2, 1_000, now).allowed).toBe(true);
-    expect(repository.consumeRateLimit("login:test", 2, 1_000, now).allowed).toBe(false);
-
-    now += 1_000;
-    expect(repository.consumeRateLimit("login:test", 2, 1_000, now).allowed).toBe(true);
   });
 });

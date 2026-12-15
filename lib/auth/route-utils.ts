@@ -7,10 +7,10 @@ import {
   REGISTER_RATE_WINDOW_MS,
 } from "../../features/auth/constants";
 import { authContent } from "../../features/auth/content";
-import { getAuthRepository } from "../db/connection";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_RATE_LIMIT_BUCKETS = 50_000;
 
 export function jsonResponse(body: unknown, status = 200, headers: HeadersInit = {}) {
   return NextResponse.json(body, { status, headers: { ...NO_STORE, ...headers } });
@@ -84,13 +84,52 @@ function clientAddress(request: NextRequest) {
   return (realIp || forwardedIp || "unknown").slice(0, 128);
 }
 
-export function rateLimitResponse(request: NextRequest, kind: "login" | "register") {
-  const key = createHash("sha256").update(`${kind}:${clientAddress(request)}`).digest("hex");
-  const limit = kind === "login" ? LOGIN_RATE_LIMIT : REGISTER_RATE_LIMIT;
-  const windowMs = kind === "login" ? LOGIN_RATE_WINDOW_MS : REGISTER_RATE_WINDOW_MS;
-  const result = getAuthRepository().consumeRateLimit(`${kind}:${key}`, limit, windowMs, Date.now());
-  if (result.allowed) return null;
+function tooManyRequests(retryAfterSeconds: number) {
   return jsonError(429, "RATE_LIMITED", authContent.apiErrors.rateLimited, undefined, {
-    "Retry-After": String(result.retryAfterSeconds),
+    "Retry-After": String(retryAfterSeconds),
   });
 }
+
+export function createRateLimiter(maxBuckets = MAX_RATE_LIMIT_BUCKETS) {
+  const rateLimitBuckets = new Map<string, { attempts: number; resetAt: number }>();
+  let rateLimitRequests = 0;
+
+  return function rateLimitResponse(request: NextRequest, kind: "login" | "register") {
+    const key = createHash("sha256").update(`${kind}:${clientAddress(request)}`).digest("hex");
+    const limit = kind === "login" ? LOGIN_RATE_LIMIT : REGISTER_RATE_LIMIT;
+    const windowMs = kind === "login" ? LOGIN_RATE_WINDOW_MS : REGISTER_RATE_WINDOW_MS;
+    const now = Date.now();
+    const bucketKey = `${kind}:${key}`;
+
+    rateLimitRequests += 1;
+    if (rateLimitRequests % 128 === 0 || rateLimitBuckets.size >= maxBuckets) {
+      for (const [existingKey, bucket] of rateLimitBuckets) {
+        if (bucket.resetAt <= now) rateLimitBuckets.delete(existingKey);
+        if (rateLimitBuckets.size < maxBuckets) break;
+      }
+    }
+
+    const current = rateLimitBuckets.get(bucketKey);
+    if (!current && rateLimitBuckets.size >= maxBuckets) {
+      let earliestResetAt = Number.POSITIVE_INFINITY;
+      for (const bucket of rateLimitBuckets.values()) {
+        earliestResetAt = Math.min(earliestResetAt, bucket.resetAt);
+      }
+      const retryAfterSeconds = Math.max(1, Math.ceil((earliestResetAt - now) / 1000));
+      return tooManyRequests(retryAfterSeconds);
+    }
+    if (!current || current.resetAt <= now) {
+      rateLimitBuckets.set(bucketKey, { attempts: 1, resetAt: now + windowMs });
+      return null;
+    }
+    if (current.attempts < limit) {
+      current.attempts += 1;
+      return null;
+    }
+
+    const retryAfterSeconds = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
+    return tooManyRequests(retryAfterSeconds);
+  };
+}
+
+export const rateLimitResponse = createRateLimiter();

@@ -69,7 +69,6 @@ button, input { font: inherit; }
 .auth-switch a { margin-left: 3px; }
 .auth-footer { margin-top: 18px; color: #626b75; text-align: center; font-size: 12px; }
 .auth-footer span { padding: 0 5px; }
-.auth-success { margin: 0; padding: 12px; border: 1px solid var(--success); border-radius: 4px; color: var(--success); background: white; line-height: 20px; }
 .visibility-button span { font-size: 0; }
 .workspace-page { width: 100%; min-height: 100vh; padding: 24px; background: var(--background); }
 .workspace-loading { width: 100%; max-width: 1080px; display: flex; align-items: center; gap: 8px; margin: 0 auto; color: #41474f; }

@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import AuthForm from "../../app/auth-form";
+import AuthForm from "../../components/auth/auth-form";
 import { Toaster } from "../../components/ui/sonner";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -80,7 +80,7 @@ describe("authentication form", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/pages"));
   });
 
-  it("sends only registration fields and shows a success state after creation", async () => {
+  it("sends only registration fields and redirects to login after creation", async () => {
     const actor = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ user: {
       id: "user-2", name: "Riley Editor", email: "riley@example.com", role: "General User", status: "Active", createdAt: 1,
@@ -94,7 +94,8 @@ describe("authentication form", () => {
     await actor.click(screen.getByLabelText(/workspace terms and security policy/i));
     await actor.click(screen.getByRole("button", { name: "Create account" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Account created successfully.");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
+    expect(document.querySelector(".auth-success")).not.toBeInTheDocument();
     const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string);
     expect(body).toMatchObject({ name: "Riley Editor", email: "riley@example.com", termsAccepted: true });
     expect(body).not.toHaveProperty("role");

@@ -25,10 +25,8 @@ export async function POST(request: NextRequest) {
   if (limited) return limited;
 
   const auth = getAuthService();
-  const previousToken = request.cookies.get(SESSION_COOKIE)?.value;
   try {
     const login = await auth.login(parsed.data);
-    if (previousToken && previousToken !== login.sessionToken) auth.logout(previousToken);
 
     const response = jsonResponse({ user: login.user });
     const remembered = parsed.data.remember;

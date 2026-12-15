@@ -6,12 +6,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { authContent } from "../features/auth/content";
-import { loginFormSchema, registerFormSchema, type LoginInput, type RegisterInput } from "../features/auth/schemas";
-import type { AuthApiErrorBody } from "../features/auth/types";
-import { AuthApiError } from "../features/auth/services/auth-api";
-import { useLoginMutation, useRegisterMutation } from "../features/auth/hooks/use-auth";
-import { appContent } from "./content";
+import { authContent } from "../../features/auth/content";
+import { loginFormSchema, registerFormSchema, type LoginInput, type RegisterInput } from "../../features/auth/schemas";
+import type { AuthApiErrorBody } from "../../features/auth/types";
+import { AuthApiError } from "../../features/auth/services/auth-api";
+import { useLoginMutation, useRegisterMutation } from "../../features/auth/hooks/use-auth";
+import { appContent } from "../../app/content";
 
 type AuthMode = "login" | "register";
 type FormValues = {
@@ -55,7 +55,6 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
   const registerMutation = useRegisterMutation();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [created, setCreated] = useState(false);
   const schema = registering ? registerFormSchema : loginFormSchema;
   const form = useForm<FormValues>({
     resolver: zodResolver(schema) as unknown as Resolver<FormValues>,
@@ -77,9 +76,8 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
           termsAccepted: true,
         };
         await registerMutation.mutateAsync(input);
-        form.reset(defaults);
-        setCreated(true);
         toast.success(content.alerts.created);
+        router.replace("/login");
         return;
       }
 
@@ -169,80 +167,76 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
               <p>{registering ? content.descriptions.register : content.descriptions.login}</p>
             </div>
           </div>
-          {!created ? (
-            <form noValidate onSubmit={form.handleSubmit(submit, onInvalid)}>
-              {registering && (
-                <div className="auth-field">
-                  <label htmlFor="name">{content.fields.name}</label>
-                  <input
-                    id="name"
-                    className={inputClass("name")}
-                    type="text"
-                    autoComplete="name"
-                    required
-                    aria-invalid={Boolean(form.formState.errors.name)}
-                    aria-describedby={errorText("name") ? "name-error" : undefined}
-                    {...form.register("name")}
-                  />
-                  {errorText("name") && <p className="field-error" id="name-error">{errorText("name")}</p>}
-                </div>
-              )}
+          <form noValidate onSubmit={form.handleSubmit(submit, onInvalid)}>
+            {registering && (
               <div className="auth-field">
-                <label htmlFor="email">{content.fields.email}</label>
+                <label htmlFor="name">{content.fields.name}</label>
                 <input
-                  id="email"
-                  className={inputClass("email")}
-                  type="email"
-                  autoComplete="email"
+                  id="name"
+                  className={inputClass("name")}
+                  type="text"
+                  autoComplete="name"
                   required
-                  aria-invalid={Boolean(form.formState.errors.email)}
-                  aria-describedby={errorText("email") ? "email-error" : undefined}
-                  {...form.register("email")}
+                  aria-invalid={Boolean(form.formState.errors.name)}
+                  aria-describedby={errorText("name") ? "name-error" : undefined}
+                  {...form.register("name")}
                 />
-                {errorText("email") && <p className="field-error" id="email-error">{errorText("email")}</p>}
+                {errorText("name") && <p className="field-error" id="name-error">{errorText("name")}</p>}
               </div>
-              {passwordField("password", content.fields.password, registering ? "new-password" : "current-password", showPassword, () => setShowPassword((visible) => !visible))}
-              {registering && (
-                <div className="requirements" aria-live="polite">
-                  <p className={longEnough ? "met" : ""}><span aria-hidden="true" data-met={longEnough} />{content.requirementLength}</p>
-                  <p className={hasRequirement ? "met" : ""}><span aria-hidden="true" data-met={hasRequirement} />{content.requirementNumber}</p>
-                </div>
-              )}
-              {!registering && (
-                <div className="remember-row">
+            )}
+            <div className="auth-field">
+              <label htmlFor="email">{content.fields.email}</label>
+              <input
+                id="email"
+                className={inputClass("email")}
+                type="email"
+                autoComplete="email"
+                required
+                aria-invalid={Boolean(form.formState.errors.email)}
+                aria-describedby={errorText("email") ? "email-error" : undefined}
+                {...form.register("email")}
+              />
+              {errorText("email") && <p className="field-error" id="email-error">{errorText("email")}</p>}
+            </div>
+            {passwordField("password", content.fields.password, registering ? "new-password" : "current-password", showPassword, () => setShowPassword((visible) => !visible))}
+            {registering && (
+              <div className="requirements" aria-live="polite">
+                <p className={longEnough ? "met" : ""}><span aria-hidden="true" data-met={longEnough} />{content.requirementLength}</p>
+                <p className={hasRequirement ? "met" : ""}><span aria-hidden="true" data-met={hasRequirement} />{content.requirementNumber}</p>
+              </div>
+            )}
+            {!registering && (
+              <div className="remember-row">
+                <label className="check-label">
+                  <input type="checkbox" {...form.register("remember")} />
+                  {content.remember}
+                </label>
+              </div>
+            )}
+            {registering && (
+              <>
+                {passwordField("confirmPassword", content.fields.confirmPassword, "new-password", showConfirm, () => setShowConfirm((visible) => !visible))}
+                <div className="terms-field">
                   <label className="check-label">
-                    <input type="checkbox" {...form.register("remember")} />
-                    {content.remember}
+                    <input
+                      type="checkbox"
+                      aria-invalid={Boolean(form.formState.errors.termsAccepted)}
+                      aria-describedby={errorText("termsAccepted") ? "termsAccepted-error" : undefined}
+                      {...form.register("termsAccepted")}
+                    />
+                    {content.terms(appContent.brand)}
                   </label>
+                  {errorText("termsAccepted") && <p className="field-error" id="termsAccepted-error">{errorText("termsAccepted")}</p>}
                 </div>
-              )}
-              {registering && (
-                <>
-                  {passwordField("confirmPassword", content.fields.confirmPassword, "new-password", showConfirm, () => setShowConfirm((visible) => !visible))}
-                  <div className="terms-field">
-                    <label className="check-label">
-                      <input
-                        type="checkbox"
-                        aria-invalid={Boolean(form.formState.errors.termsAccepted)}
-                        aria-describedby={errorText("termsAccepted") ? "termsAccepted-error" : undefined}
-                        {...form.register("termsAccepted")}
-                      />
-                      {content.terms(appContent.brand)}
-                    </label>
-                    {errorText("termsAccepted") && <p className="field-error" id="termsAccepted-error">{errorText("termsAccepted")}</p>}
-                  </div>
-                </>
-              )}
-              <button className="auth-submit" type="submit" disabled={busy}>
-                {busy && <span className="spinner" aria-hidden="true" />}
-                {busy
-                  ? registering ? content.actions.creatingAccount : content.actions.signingIn
-                  : registering ? content.actions.createAccount : content.actions.signIn}
-              </button>
-            </form>
-          ) : (
-            <p className="auth-success" role="status">{content.alerts.created}</p>
-          )}
+              </>
+            )}
+            <button className="auth-submit" type="submit" disabled={busy}>
+              {busy && <span className="spinner" aria-hidden="true" />}
+              {busy
+                ? registering ? content.actions.creatingAccount : content.actions.signingIn
+                : registering ? content.actions.createAccount : content.actions.signIn}
+            </button>
+          </form>
           <p className="auth-switch">
             {registering ? content.links.existingAccount : content.links.newAccount}{" "}
             <Link href={registering ? "/login" : "/register"}>
