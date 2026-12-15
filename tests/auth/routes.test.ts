@@ -1,0 +1,200 @@
+import { NextRequest, NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SESSION_COOKIE } from "../../features/auth/constants";
+
+type Handler = (request: NextRequest) => Promise<NextResponse>;
+let registerPost: Handler;
+let loginPost: Handler;
+let currentUserGet: Handler;
+let logoutPost: Handler;
+let database: import("better-sqlite3").Database;
+
+const sameOrigin = { origin: "http://localhost:3000", "content-type": "application/json", "x-real-ip": "198.51.100.22" };
+
+function request(path: string, method: string, body?: unknown, headers: Record<string, string> = sameOrigin) {
+  return new NextRequest(`http://localhost:3000${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+beforeAll(async () => {
+  process.env.AUTH_DATABASE_PATH = ":memory:";
+  const registerRoute = await import("../../app/api/auth/register/route");
+  const loginRoute = await import("../../app/api/auth/login/route");
+  const meRoute = await import("../../app/api/auth/me/route");
+  const logoutRoute = await import("../../app/api/auth/logout/route");
+  const { getAuthDatabase } = await import("../../lib/db/connection");
+  registerPost = registerRoute.POST;
+  loginPost = loginRoute.POST;
+  currentUserGet = meRoute.GET;
+  logoutPost = logoutRoute.POST;
+  database = getAuthDatabase();
+});
+
+describe("authentication route handlers", () => {
+  it("registers an active General User without returning the password hash", async () => {
+    const response = await registerPost(request("/api/auth/register", "POST", {
+      name: "Riley Editor",
+      email: "RILEY@example.com",
+      password: "secure-pass-9",
+      termsAccepted: true,
+    }));
+    const body = await response.json();
+
+    expect(response.status).toBe(201);
+    expect(body.user).toMatchObject({ name: "Riley Editor", email: "riley@example.com", role: "General User", status: "Active" });
+    expect(body.user).not.toHaveProperty("passwordHash");
+    const storedPassword = database.prepare("SELECT password_hash FROM users WHERE email = ?").get("riley@example.com") as { password_hash: string };
+    expect(bcrypt.getRounds(storedPassword.password_hash)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("rejects privileged role assignment and cross-origin registration", async () => {
+    const roleResponse = await registerPost(request("/api/auth/register", "POST", {
+      name: "Admin",
+      email: "attacker@example.com",
+      password: "secure-pass-9",
+      role: "Super Admin",
+    }));
+    const csrfResponse = await registerPost(request("/api/auth/register", "POST", {
+      name: "Attacker",
+      email: "attacker2@example.com",
+      password: "secure-pass-9",
+    }, { ...sameOrigin, origin: "https://attacker.example" }));
+
+    expect(roleResponse.status).toBe(400);
+    expect(csrfResponse.status).toBe(403);
+  });
+
+  it("rejects registration when the workspace terms were not accepted", async () => {
+    const response = await registerPost(request("/api/auth/register", "POST", {
+      name: "Riley",
+      email: "terms-missing@example.com",
+      password: "secure-pass-9",
+    }));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.fields.termsAccepted).toBeTruthy();
+  });
+
+  it("stops reading streamed request bodies as soon as they exceed the size limit", async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(pulls === 1 ? 16 * 1024 + 1 : 1));
+        if (pulls > 1) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }, { highWaterMark: 0 });
+    const streamedRequest = new NextRequest("http://localhost:3000/api/auth/register", {
+      method: "POST",
+      headers: sameOrigin,
+      body,
+      duplex: "half",
+    } as ConstructorParameters<typeof NextRequest>[1]);
+
+    const response = await registerPost(streamedRequest);
+
+    expect(response.status).toBe(413);
+    expect(pulls).toBe(1);
+    expect(cancelled).toBe(true);
+  });
+
+  it("sets secure HttpOnly session cookies and returns no raw session token", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const response = await loginPost(request("/api/auth/login", "POST", {
+        email: "riley@example.com",
+        password: "secure-pass-9",
+        remember: true,
+      }));
+      const cookie = response.cookies.get(SESSION_COOKIE);
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(cookie?.httpOnly).toBe(true);
+      expect(cookie?.secure).toBe(true);
+      expect(cookie?.sameSite).toBe("lax");
+      expect(cookie?.path).toBe("/");
+      expect(cookie?.maxAge).toBe(14 * 24 * 60 * 60);
+      expect(body).not.toHaveProperty("sessionToken");
+      expect(JSON.stringify(body)).not.toContain(cookie?.value);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("expires a non-remembered cookie with the server session", async () => {
+    const response = await loginPost(request("/api/auth/login", "POST", {
+      email: "riley@example.com",
+      password: "secure-pass-9",
+      remember: false,
+    }));
+    const cookie = response.cookies.get(SESSION_COOKIE);
+
+    expect(cookie?.expires).toBeInstanceOf(Date);
+    expect(new Date(cookie?.expires ?? 0).getTime()).toBeGreaterThan(Date.now());
+    expect(cookie?.maxAge).toBeUndefined();
+  });
+
+  it("returns the safe profile for a valid session and invalidates it on logout", async () => {
+    const login = await loginPost(request("/api/auth/login", "POST", {
+      email: "riley@example.com",
+      password: "secure-pass-9",
+      remember: false,
+    }));
+    const token = login.cookies.get(SESSION_COOKIE)!.value;
+    const me = await currentUserGet(request("/api/auth/me", "GET", undefined, { cookie: `${SESSION_COOKIE}=${token}` }));
+    const meBody = await me.json();
+    const logout = await logoutPost(request("/api/auth/logout", "POST", undefined, { ...sameOrigin, cookie: `${SESSION_COOKIE}=${token}` }));
+    const afterLogout = await currentUserGet(request("/api/auth/me", "GET", undefined, { cookie: `${SESSION_COOKIE}=${token}` }));
+
+    expect(me.status).toBe(200);
+    expect(meBody.user.email).toBe("riley@example.com");
+    expect(meBody.user).not.toHaveProperty("passwordHash");
+    expect(logout.status).toBe(200);
+    expect(logout.cookies.get(SESSION_COOKIE)?.maxAge).toBe(0);
+    expect(afterLogout.status).toBe(401);
+  });
+
+  it("returns the same generic login error for existing and missing accounts", async () => {
+    const existing = await loginPost(request("/api/auth/login", "POST", { email: "riley@example.com", password: "bad-password-0" }));
+    const missing = await loginPost(request("/api/auth/login", "POST", { email: "absent@example.com", password: "bad-password-0" }));
+
+    expect(existing.status).toBe(401);
+    expect(missing.status).toBe(401);
+    expect(await existing.json()).toEqual(await missing.json());
+  });
+
+  it("returns 401 when the current-user session is absent", async () => {
+    const response = await currentUserGet(request("/api/auth/me", "GET"));
+    expect(response.status).toBe(401);
+  });
+
+  it("rate-limits repeated login attempts from the same client address", async () => {
+    const headers = { ...sameOrigin, "x-real-ip": "203.0.113.201" };
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const response = await loginPost(request("/api/auth/login", "POST", {
+        email: "unknown@example.com",
+        password: "invalid-pass-9",
+      }, headers));
+      expect(response.status).toBe(401);
+    }
+
+    const limited = await loginPost(request("/api/auth/login", "POST", {
+      email: "unknown@example.com",
+      password: "invalid-pass-9",
+    }, headers));
+
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+});
+
+afterAll(() => database?.close());
