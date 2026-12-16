@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { authContent } from "../../features/auth/content";
-import { createManagedUserSchema, loginSchema, registerSchema, type CreateManagedUserInput, type LoginInput, type RegisterInput } from "../../features/auth/schemas";
+import { createManagedUserSchema, loginSchema, registerSchema, updateManagedUserSchema, type CreateManagedUserInput, type LoginInput, type RegisterInput, type UpdateManagedUserInput } from "../../features/auth/schemas";
 import type { AuthRepository, StoredUser } from "../db/auth-repository";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,8 +27,9 @@ export interface PublicUser {
   username: string;
   email: string;
   role: StoredUser["role"];
-  status: StoredUser["status"];
+  status: StoredUser["status"] | "Deleted";
   createdAt: number;
+  deletedAt: number | null;
 }
 
 export interface AuthServiceOptions {
@@ -45,11 +46,12 @@ function requireJwtSecret(configuredSecret?: string) {
   return secret;
 }
 
-function signSessionToken(userId: string, issuedAt: number, expiresAt: number, secret: string) {
+function signSessionToken(userId: string, sessionVersion: number, issuedAt: number, expiresAt: number, secret: string) {
   const payload = Buffer.from(JSON.stringify({
     iss: JWT_ISSUER,
     aud: JWT_ISSUER,
     sub: userId,
+    sv: sessionVersion,
     iat: Math.floor(issuedAt / 1000),
     exp: Math.floor(expiresAt / 1000),
   })).toString("base64url");
@@ -85,6 +87,7 @@ function verifySessionToken(token: string | undefined, secret: string, now: numb
       iat?: number;
       iss?: string;
       sub?: string;
+      sv?: number;
     };
     const nowSeconds = Math.floor(now / 1000);
     if (
@@ -92,6 +95,8 @@ function verifySessionToken(token: string | undefined, secret: string, now: numb
       payload.aud !== JWT_ISSUER ||
       typeof payload.sub !== "string" ||
       payload.sub.length === 0 ||
+      !Number.isInteger(payload.sv) ||
+      payload.sv! < 0 ||
       !Number.isInteger(payload.iat) ||
       !Number.isInteger(payload.exp) ||
       payload.iat! > nowSeconds + 60 ||
@@ -100,7 +105,7 @@ function verifySessionToken(token: string | undefined, secret: string, now: numb
       payload.exp! - payload.iat! > JWT_MAX_LIFETIME_SECONDS
     ) return null;
 
-    return payload.sub;
+    return { userId: payload.sub, sessionVersion: payload.sv! };
   } catch {
     return null;
   }
@@ -113,8 +118,9 @@ function toPublicUser(user: StoredUser): PublicUser {
     username: user.username ?? user.name,
     email: user.email,
     role: user.role,
-    status: user.status,
+    status: user.deletedAt === null ? user.status : "Deleted",
     createdAt: user.createdAt,
+    deletedAt: user.deletedAt,
   };
 }
 
@@ -144,7 +150,7 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
         username: data.name.toLowerCase(),
         email: data.email,
         passwordHash: await bcrypt.hash(data.password, rounds),
-        role: "user" as const,
+        role: "GENERAL_USER" as const,
         status: "Active" as const,
         createdAt: timestamp,
       };
@@ -178,7 +184,7 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
           email: data.email,
           passwordHash: await bcrypt.hash(data.password, rounds),
           role: data.role,
-          status: "Active",
+          status: data.status,
           createdAt: timestamp,
         });
         return toPublicUser(user);
@@ -197,31 +203,90 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
       const user = repository.findUserByEmail(data.identifier) ?? repository.findUserByUsername(data.identifier);
       const passwordHash = user?.passwordHash ?? await dummyHash;
       const passwordMatches = await bcrypt.compare(data.password, passwordHash);
-      if (!user || !passwordMatches || user.status !== "Active") {
+      if (!user || !passwordMatches || user.status !== "Active" || user.deletedAt !== null) {
         throw new AuthError(authContent.apiErrors.invalidCredentials, 401, "INVALID_CREDENTIALS");
       }
 
       const timestamp = now();
       const ttl = lifetimeMs ?? (data.remember ? 14 * DAY_MS : DAY_MS);
       const expiresAt = timestamp + ttl;
-      const sessionToken = signSessionToken(user.id, timestamp, expiresAt, jwtSecret);
+      const sessionToken = signSessionToken(user.id, user.sessionVersion, timestamp, expiresAt, jwtSecret);
 
       return { user: toPublicUser(user), sessionToken, expiresAt };
     },
 
     getCurrentUser(sessionToken: string | undefined): PublicUser | null {
-      const userId = verifySessionToken(sessionToken, jwtSecret, now());
-      if (!userId) return null;
-      const user = repository.findUserById(userId);
-      if (!user || user.status !== "Active") {
+      const session = verifySessionToken(sessionToken, jwtSecret, now());
+      if (!session) return null;
+      const user = repository.findUserById(session.userId);
+      if (!user || user.status !== "Active" || user.deletedAt !== null || user.sessionVersion !== session.sessionVersion) {
         return null;
       }
       return toPublicUser(user);
     },
 
-    listUsers(): PublicUser[] {
-      return repository.listUsers().map(toPublicUser);
+    listUsers(options: { search?: string; role?: StoredUser["role"]; status?: "Active" | "Inactive" | "Deleted"; offset?: number; limit?: number } = {}) {
+      const limit = Math.min(100, Math.max(1, options.limit ?? 25));
+      const users = repository.listUsers({ ...options, limit: limit + 1 });
+      const hasMore = users.length > limit;
+      return {
+        users: users.slice(0, limit).map(toPublicUser),
+        nextOffset: hasMore ? (options.offset ?? 0) + limit : null,
+      };
     },
+
+    updateManagedUser(id: string, input: UpdateManagedUserInput): PublicUser {
+      const data = updateManagedUserSchema.parse(input);
+      return repository.transaction(() => {
+        const current = repository.findUserById(id);
+        if (!current || current.deletedAt !== null) throw new AuthError(authContent.apiErrors.userNotFound, 404, "USER_NOT_FOUND");
+        if (data.email && data.email !== current.email) {
+          const duplicate = repository.findUserByEmail(data.email);
+          if (duplicate && duplicate.id !== id) throw new AuthError(authContent.apiErrors.duplicateEmail, 409, "EMAIL_EXISTS");
+        }
+        if (data.username && data.username !== current.username && repository.isUsernameTaken(data.username, id)) {
+          throw new AuthError(authContent.apiErrors.duplicateUsername, 409, "USERNAME_EXISTS");
+        }
+        const nextRole = data.role ?? current.role;
+        const nextStatus = data.status ?? current.status;
+        if (
+          current.role === "SUPER_ADMIN" && current.status === "Active" &&
+          (nextRole !== "SUPER_ADMIN" || nextStatus !== "Active") && repository.countActiveSuperAdmins() <= 1
+        ) {
+          throw new AuthError(authContent.apiErrors.lastSuperAdmin, 409, "LAST_SUPER_ADMIN");
+        }
+        try {
+          const user = repository.updateUser(id, data, now());
+          if (!user) throw new AuthError(authContent.apiErrors.userNotFound, 404, "USER_NOT_FOUND");
+          return toPublicUser(user);
+        } catch (error) {
+          if (isUniqueConstraint(error)) {
+            const isUsernameConflict = String(error).includes("users.username");
+            throw new AuthError(
+              isUsernameConflict ? authContent.apiErrors.duplicateUsername : authContent.apiErrors.duplicateEmail,
+              409,
+              isUsernameConflict ? "USERNAME_EXISTS" : "EMAIL_EXISTS",
+            );
+          }
+          throw error;
+        }
+      });
+    },
+
+    deleteManagedUser(id: string): PublicUser {
+      return repository.transaction(() => {
+        const current = repository.findUserById(id);
+        if (!current || current.deletedAt !== null) throw new AuthError(authContent.apiErrors.userNotFound, 404, "USER_NOT_FOUND");
+        if (current.role === "SUPER_ADMIN" && current.status === "Active" && repository.countActiveSuperAdmins() <= 1) {
+          throw new AuthError(authContent.apiErrors.lastSuperAdmin, 409, "LAST_SUPER_ADMIN");
+        }
+        const user = repository.softDeleteUser(id, now());
+        if (!user) throw new AuthError(authContent.apiErrors.userNotFound, 404, "USER_NOT_FOUND");
+        return toPublicUser(user);
+      });
+    },
+
+
   };
 }
 

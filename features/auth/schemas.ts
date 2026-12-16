@@ -19,6 +19,9 @@ const passwordLengthSchema = z
 const passwordSchema = passwordLengthSchema.regex(/[0-9!@#$%^&*(),.?":{}|<>_\-+=]/, {
   error: authContent.errors.passwordComplexity,
 });
+const managedPasswordSchema = passwordLengthSchema.regex(/[!@#$%^&*(),.?":{}|<>_\-+=]/, {
+  error: authContent.errors.managedPasswordSymbol,
+});
 
 export const registerSchema = z
   .object({
@@ -38,14 +41,25 @@ export const loginSchema = z
   .strict();
 
 export const createManagedUserSchema = z.object({
-  name: z.string().trim().min(1, { error: authContent.errors.managedNameRequired }).max(100, { error: authContent.errors.managedNameTooLong }),
+  name: z.string().trim().min(1, { error: authContent.errors.nameRequired }).max(100, { error: authContent.errors.nameTooLong }),
   username: z.string().trim().min(1, { error: authContent.errors.managedUsernameRequired }).min(3, { error: authContent.errors.managedUsernameInvalid }).max(30, { error: authContent.errors.managedUsernameInvalid })
     .regex(/^[a-zA-Z0-9._-]+$/, { error: authContent.errors.managedUsernameInvalid })
     .transform((username) => username.toLowerCase()),
   email: emailSchema,
-  password: passwordSchema,
-  role: z.enum(["user", "superadmin", "editor", "viewer"]),
+  password: managedPasswordSchema,
+  role: z.enum(["GENERAL_USER", "SUPER_ADMIN"]),
+  status: z.enum(["Active", "Inactive"]).default("Active"),
 }).strict();
+
+export const updateManagedUserSchema = z.object({
+  name: z.string().trim().min(1, { error: authContent.errors.nameRequired }).max(100, { error: authContent.errors.nameTooLong }).optional(),
+  username: z.string().trim().min(3, { error: authContent.errors.managedUsernameInvalid }).max(30, { error: authContent.errors.managedUsernameInvalid })
+    .regex(/^[a-zA-Z0-9._-]+$/, { error: authContent.errors.managedUsernameInvalid })
+    .transform((username) => username.toLowerCase()).optional(),
+  email: emailSchema.optional(),
+  role: z.enum(["GENERAL_USER", "SUPER_ADMIN"]).optional(),
+  status: z.enum(["Active", "Inactive"]).optional(),
+}).strict().refine((values) => Object.keys(values).length > 0, { error: "Provide at least one user field to update." });
 
 export const loginFormSchema = z.object({
   identifier: z.string().trim().min(1, { error: authContent.errors.identifierRequired }).max(254, { error: authContent.errors.identifierTooLong }),
@@ -76,5 +90,6 @@ export const registerFormSchema = z
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type CreateManagedUserInput = z.infer<typeof createManagedUserSchema>;
+export type UpdateManagedUserInput = z.infer<typeof updateManagedUserSchema>;
 export type LoginFormValues = z.infer<typeof loginFormSchema>;
 export type RegisterFormValues = z.infer<typeof registerFormSchema>;

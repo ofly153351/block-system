@@ -30,10 +30,10 @@ describe("server startup instrumentation", () => {
     const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all();
     const usersTable = database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get() as { sql: string };
 
-    expect(database.pragma("user_version", { simple: true })).toBe(3);
-    expect(tables).toEqual([{ name: "users" }]);
-    expect(usersTable.sql).toContain("'superadmin'");
-    expect(usersTable.sql).toContain("'user'");
+    expect(database.pragma("user_version", { simple: true })).toBe(5);
+    expect(tables).toEqual([{ name: "page_shares" }, { name: "pages" }, { name: "users" }]);
+    expect(usersTable.sql).toContain("'SUPER_ADMIN'");
+    expect(usersTable.sql).toContain("'GENERAL_USER'");
     database.close();
   });
 });

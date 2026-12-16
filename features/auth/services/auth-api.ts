@@ -56,7 +56,9 @@ async function requestAuth<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function requireUser(envelope: AuthEnvelope) {
-  if (!envelope?.user) throw new AuthApiError(502, "INVALID_RESPONSE", authContent.apiErrors.invalidResponse);
+  if (!envelope?.user || (envelope.user.role !== "GENERAL_USER" && envelope.user.role !== "SUPER_ADMIN")) {
+    throw new AuthApiError(502, "INVALID_RESPONSE", authContent.apiErrors.invalidResponse);
+  }
   return envelope.user;
 }
 

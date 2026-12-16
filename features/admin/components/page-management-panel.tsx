@@ -9,6 +9,7 @@ import { useCurrentUser, useLogoutMutation } from "../../auth/hooks/use-auth";
 import { AuthApiError } from "../../auth/services/auth-api";
 import type { AuthUser } from "../../auth/types";
 import { pageManagementContent as content } from "../content";
+import { PageManagementWorkspace } from "../../pages/components/page-management-workspace";
 
 export function PageManagementPanel({ initialUser }: { initialUser: AuthUser }) {
   const router = useRouter();
@@ -37,64 +38,8 @@ export function PageManagementPanel({ initialUser }: { initialUser: AuthUser }) 
       <AdminSidebar activeItem="pages" user={user} isLoggingOut={logout.isPending} onLogout={handleLogout} />
 
       <section className="admin-main">
-        <PageHeader
-          role={user.role}
-          variant="admin"
-          title={content.title}
-          description={content.description}
-          actions={
-            <>
-              <span className="admin-only-badge">{content.adminOnly}</span>
-              <button className="page-admin-secondary" type="button" disabled title={content.unavailableAction}>{content.unpublish}</button>
-              <button className="page-admin-danger" type="button" disabled title={content.unavailableAction}>{content.delete}</button>
-            </>
-          }
-        />
-
-        <div className="page-admin-content">
-          <p className="page-admin-unavailable" role="status">{content.unavailable}</p>
-
-          <section className="page-admin-list" aria-labelledby="page-list-heading">
-            <div className="page-admin-list-heading">
-              <h2 id="page-list-heading">{content.listHeading}</h2>
-              <input aria-label={content.search} type="search" placeholder={content.search} disabled />
-            </div>
-            <div className="page-admin-table-wrap">
-              <table>
-                <thead><tr>
-                  <th>{content.titleColumn}</th><th>{content.slugColumn}</th><th>{content.statusColumn}</th>
-                  <th>{content.ownerColumn}</th><th>{content.updatedColumn}</th><th>{content.actionsColumn}</th>
-                </tr></thead>
-                <tbody><tr><td colSpan={6} className="page-admin-empty"><strong>{content.noPages}</strong><span>{content.noPagesDescription}</span></td></tr></tbody>
-              </table>
-            </div>
-          </section>
-
-          <div className="page-admin-forms">
-            <section className="page-admin-card" aria-labelledby="page-form-heading">
-              <header className="page-admin-card-heading"><div><h2 id="page-form-heading">{content.createOrRename}</h2><p>{content.pageFormDescription}</p></div></header>
-              <form className="page-admin-form">
-                <label>{content.pageTitle}<input type="text" placeholder={content.pageTitlePlaceholder} disabled /></label>
-                <label>{content.pageSlug}<input className="page-admin-slug" type="text" placeholder={content.pageSlugPlaceholder} disabled /></label>
-                <footer><button type="button" disabled title={content.unavailableAction}>{content.createPage}</button></footer>
-              </form>
-            </section>
-
-            <section className="page-admin-card" aria-labelledby="sharing-heading">
-              <header className="page-admin-card-heading"><div><h2 id="sharing-heading">{content.sharePermissions}</h2><p>{content.shareDescription}</p></div></header>
-              <div className="page-admin-share-form">
-                <label>{content.userEmail}<input type="email" placeholder={content.emailPlaceholder} disabled /></label>
-                <label>{content.role}<select defaultValue="editor" disabled><option value="editor">{content.editorRole}</option><option value="viewer">{content.viewerRole}</option></select></label>
-                <button type="button" disabled title={content.unavailableAction}>{content.share}</button>
-              </div>
-              <div className="page-admin-permissions">
-                <div><strong>{content.editorCapability}</strong><span>{content.editorDescription}</span></div>
-                <div><strong>{content.viewerCapability}</strong><span>{content.viewerDescription}</span></div>
-              </div>
-              <div className="page-admin-collaborators" role="status">{content.noCollaborators}</div>
-            </section>
-          </div>
-        </div>
+        <PageHeader role={user.role} variant="admin" title={content.title} description={content.description} />
+        <PageManagementWorkspace initialUser={user} isSuperAdmin={user.role === "SUPER_ADMIN"} />
       </section>
     </main>
   );

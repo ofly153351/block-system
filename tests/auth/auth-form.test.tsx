@@ -75,15 +75,15 @@ describe("authentication form", () => {
     expect(pendingButton).toBeDisabled();
 
     resolveResponse(new Response(JSON.stringify({ user: {
-      id: "user-1", name: "Riley Editor", email: "riley@example.com", role: "user", status: "Active", createdAt: 1,
+      id: "user-1", name: "Riley Editor", email: "riley@example.com", role: "GENERAL_USER", status: "Active", createdAt: 1,
     } }), { status: 200, headers: { "Content-Type": "application/json" } }));
-    await waitFor(() => expect(replace).toHaveBeenCalledWith("/user/pages"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/pages"));
   });
 
   it("redirects super admins to their role-based pages route after login", async () => {
     const actor = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ user: {
-      id: "admin-1", name: "Admin", email: "admin@example.com", role: "superadmin", status: "Active", createdAt: 1,
+      id: "admin-1", name: "Admin", email: "admin@example.com", role: "SUPER_ADMIN", status: "Active", createdAt: 1,
     } }), { status: 200, headers: { "Content-Type": "application/json" } })));
     renderLoginForm();
 
@@ -97,7 +97,7 @@ describe("authentication form", () => {
   it("sends only registration fields and redirects to login after creation", async () => {
     const actor = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ user: {
-      id: "user-2", name: "Riley Editor", email: "riley@example.com", role: "user", status: "Active", createdAt: 1,
+      id: "user-2", name: "Riley Editor", email: "riley@example.com", role: "GENERAL_USER", status: "Active", createdAt: 1,
     } }), { status: 201, headers: { "Content-Type": "application/json" } })));
     renderRegisterForm();
 

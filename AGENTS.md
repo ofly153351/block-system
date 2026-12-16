@@ -160,7 +160,7 @@ Use only the following API endpoints. Do not invent additional routes or change 
 - Deleting a block must also delete its descendants.
 - Public endpoints must expose published content only and must not expose editing controls or private data.
 - Enforce authentication and role-based authorization on protected endpoints.
-- `GET /api/users` and `POST /api/users` require an active `superadmin` session. User creation accepts `name`, unique `username`, unique `email`, `password`, and `role`; the server assigns `Active` status and never returns password data.
+- `GET /api/users` and `POST /api/users` require an active `superadmin` session. User creation accepts unique `username`, unique `email`, `password`, and `role`; the server uses the normalized username as the display name, assigns `Active` status, and never returns password data.
 - Handle loading, validation, empty, success, network error, and conflict states in the UI.
 
 ## 10. Implementation Rules

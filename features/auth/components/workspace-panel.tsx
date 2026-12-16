@@ -19,7 +19,6 @@ export function WorkspacePanel({ initialUser, area }: { initialUser: AuthUser; a
   const logout = useLogoutMutation();
   const user = currentUser.data ?? initialUser;
   const copy = workspaceContent[area];
-  const viewer = user.role === "viewer";
 
   useEffect(() => {
     if (currentUser.error instanceof AuthApiError && currentUser.error.status === 401) {
@@ -52,7 +51,7 @@ export function WorkspacePanel({ initialUser, area }: { initialUser: AuthUser; a
         </Link>
         <nav className="workspace-nav" aria-label={workspaceContent.navigation.label}>
           <Link href={rolePagesPath(user.role)} aria-current={area === "pages" ? "page" : undefined}>{workspaceContent.navigation.pages}</Link>
-          {user.role === "superadmin" && (
+          {user.role === "SUPER_ADMIN" && (
             <Link href="/admin/users">{workspaceContent.navigation.userManagement}</Link>
           )}
         </nav>
@@ -61,9 +60,7 @@ export function WorkspacePanel({ initialUser, area }: { initialUser: AuthUser; a
         </button>
       </header>
       <section className="workspace-card" aria-labelledby="workspace-title">
-        <PageHeader role={user.role} variant="workspace" headingId="workspace-title" title={copy.title} description={copy.description}>
-          {viewer && <p className="workspace-readonly">{workspaceContent.pages.readOnly}</p>}
-        </PageHeader>
+        <PageHeader role={user.role} variant="workspace" headingId="workspace-title" title={copy.title} description={copy.description} />
         <dl className="workspace-profile">
           <div>
             <dt>{workspaceContent.profile.signedInAs}</dt>

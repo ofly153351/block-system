@@ -34,7 +34,6 @@ These workspace user-management operations require an active Super Admin session
 
 ```json
 {
-  "name": "Priya Nair",
   "username": "priya.nair",
   "email": "priya@example.com",
   "password": "secure-pass-9",
@@ -42,7 +41,7 @@ These workspace user-management operations require an active Super Admin session
 }
 ```
 
-`name` is required (1–100 characters); `username` is required (3–30 letters, numbers, periods, underscores, or hyphens) and is case-insensitively unique; `email` must be a valid, case-insensitively unique email; `password` follows the registration password rules; `role` must be one of `user`, `superadmin`, `editor`, or `viewer`. Email and username are normalized to lowercase, and status is assigned as `Active` by the server.
+`username` is required (3–30 letters, numbers, periods, underscores, or hyphens) and is case-insensitively unique; `email` must be a valid, case-insensitively unique email; `password` follows the registration password rules; `role` must be one of `user`, `superadmin`, `editor`, or `viewer`. Email and username are normalized to lowercase, the stored display name is set to the normalized username, and status is assigned as `Active` by the server.
 
 Success returns `201 Created` with `{ "user": { ...safe profile } }`. Validation returns `400 VALIDATION_ERROR`; duplicate email or username returns `409 EMAIL_EXISTS` or `409 USERNAME_EXISTS`; missing/invalid authentication returns `401 UNAUTHENTICATED`; a non-Super Admin receives `403 FORBIDDEN`.
 

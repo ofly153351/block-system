@@ -16,7 +16,7 @@ const viewer: AuthUser = {
   name: "Riley Editor",
   username: "riley.editor",
   email: "riley@example.com",
-  role: "viewer",
+  role: "GENERAL_USER",
   status: "Active",
   createdAt: 1,
 };
@@ -50,31 +50,42 @@ afterEach(() => {
 describe("authenticated workspace", () => {
   it("renders the admin sidebar and user directory layout", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
-      const body = String(input) === "/api/auth/me" ? { user: { ...viewer, role: "superadmin" } } : { users: [] };
+      const body = String(input) === "/api/auth/me" ? { user: { ...viewer, role: "SUPER_ADMIN" } } : { users: [], nextOffset: null };
       return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     }));
-    const admin = { ...viewer, role: "superadmin" as const };
+    const admin = { ...viewer, role: "SUPER_ADMIN" as const };
     renderAdmin(admin);
 
     expect(screen.getByRole("navigation", { name: "Admin navigation" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Pages & Sharing" })).toHaveAttribute("href", "/admin/pages");
     const header = screen.getByRole("heading", { name: "User Management" }).parentElement?.parentElement;
     expect(header).toHaveClass("admin-header", { exact: true });
-    expect(header).toHaveAttribute("data-role", "superadmin");
+    expect(header).toHaveAttribute("data-role", "SUPER_ADMIN");
 
     expect(await screen.findByText("No users found")).toBeInTheDocument();
   });
 
-  it("shows a Viewer read-only state without administrative navigation", async () => {
+  it("does not infer page read-only access from the account role", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ user: viewer }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     })));
     renderWorkspace(viewer);
 
-    expect(await screen.findByText("You have read-only access to this workspace.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "My Pages" }).parentElement?.parentElement).toHaveAttribute("data-role", "viewer");
+    expect(await screen.findByRole("heading", { name: "My Pages" })).toBeInTheDocument();
+    expect(screen.queryByText("You have read-only access to this workspace.")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "My Pages" }).parentElement?.parentElement).toHaveAttribute("data-role", "GENERAL_USER");
     expect(screen.queryByRole("link", { name: "User Management" })).not.toBeInTheDocument();
+  });
+
+  it("shows User Management navigation only for a Super Admin", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ user: { ...viewer, role: "SUPER_ADMIN" } }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })));
+    renderWorkspace({ ...viewer, role: "SUPER_ADMIN" });
+
+    expect(await screen.findByRole("link", { name: "User Management" })).toHaveAttribute("href", "/admin/users");
   });
 
   it("invalidates the server session and navigates to sign-in on logout", async () => {

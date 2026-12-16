@@ -16,7 +16,7 @@ vi.mock("../../lib/auth/runtime", () => ({
   getAuthService: () => ({ getCurrentUser: (token: string | undefined) => token === "valid-token" ? mocks.user ?? null : null }),
 }));
 
-import { getServerAuthUser, requireServerAuthUser, requireSuperAdmin } from "../../lib/auth/server";
+import { getServerAuthUser, requireGeneralUser, requireServerAuthUser, requireSuperAdmin } from "../../lib/auth/server";
 import { connection } from "next/server";
 
 const activeUser: AuthUser = {
@@ -24,7 +24,7 @@ const activeUser: AuthUser = {
   name: "Riley Editor",
   username: "riley.editor",
   email: "riley@example.com",
-  role: "viewer",
+  role: "GENERAL_USER",
   status: "Active",
   createdAt: 1,
 };
@@ -48,11 +48,21 @@ describe("server-side authorization", () => {
   });
 
   it("denies non-admin roles access to user management", () => {
-    expect(() => requireSuperAdmin(activeUser)).toThrow("NEXT_REDIRECT:/viewer/pages");
+    expect(() => requireSuperAdmin(activeUser)).toThrow("NEXT_REDIRECT:/pages");
+  });
+
+  it("allows an active Super Admin through the server guard", () => {
+    const admin = { ...activeUser, role: "SUPER_ADMIN" as const };
+    expect(requireSuperAdmin(admin)).toEqual(admin);
+  });
+
+  it("redirects Super Admins away from the General User workspace", () => {
+    const admin = { ...activeUser, role: "SUPER_ADMIN" as const };
+    expect(() => requireGeneralUser(admin)).toThrow("NEXT_REDIRECT:/admin/pages");
   });
 
   it("denies inactive super admins access to user management", () => {
-    const inactiveAdmin = { ...activeUser, role: "superadmin" as const, status: "Inactive" as const };
+    const inactiveAdmin = { ...activeUser, role: "SUPER_ADMIN" as const, status: "Inactive" as const };
     expect(() => requireSuperAdmin(inactiveAdmin)).toThrow("NEXT_REDIRECT:/login");
   });
 });

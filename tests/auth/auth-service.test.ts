@@ -30,7 +30,7 @@ describe("auth service", () => {
   it("registers a user with a hashed password", async () => {
     const user = await service.register(registration());
     const stored = repository.findUserByEmail(user.email);
-    expect(user).toMatchObject({ role: "user", status: "Active" });
+    expect(user).toMatchObject({ role: "GENERAL_USER", status: "Active" });
     expect(stored?.passwordHash).not.toBe("secure-pass-9");
   });
 
@@ -54,13 +54,14 @@ describe("auth service", () => {
     expect(byUsername.user.id).toBe(byEmail.user.id);
   });
 
-  it("creates an admin-managed user with a distinct username and email", async () => {
+  it("uses the username as the display name for an admin-managed user", async () => {
     const user = await service.createManagedUser({
       name: "Priya Nair",
       username: "Priya.Nair",
       email: "priya@example.com",
       password: "secure-pass-9",
-      role: "editor",
+      role: "GENERAL_USER",
+      status: "Active",
     });
     const login = await service.login({ identifier: "priya.nair", password: "secure-pass-9", remember: false });
 
@@ -68,7 +69,7 @@ describe("auth service", () => {
       name: "Priya Nair",
       username: "priya.nair",
       email: "priya@example.com",
-      role: "editor",
+      role: "GENERAL_USER",
       status: "Active",
     });
     expect(login.user.id).toBe(user.id);
@@ -81,7 +82,8 @@ describe("auth service", () => {
       username: "priya.nair",
       email: "priya@example.com",
       password: "secure-pass-9",
-      role: "user",
+      role: "GENERAL_USER",
+      status: "Active",
     });
 
     await expect(service.createManagedUser({
@@ -89,7 +91,8 @@ describe("auth service", () => {
       username: "PRIYA.NAIR",
       email: "another@example.com",
       password: "secure-pass-9",
-      role: "user",
+      role: "GENERAL_USER",
+      status: "Active",
     })).rejects.toMatchObject({ status: 409, code: "USERNAME_EXISTS" });
   });
 
@@ -102,11 +105,67 @@ describe("auth service", () => {
       .rejects.toMatchObject({ status: 401, code: "INVALID_CREDENTIALS" });
   });
 
-  it("accepts a valid session and rejects it after deactivation", async () => {
+  it("invalidates existing sessions after account status changes", async () => {
     const user = await service.register(registration());
     const login = await service.login({ identifier: user.email, password: "secure-pass-9", remember: false });
     expect(service.getCurrentUser(login.sessionToken)?.id).toBe(user.id);
-    database.prepare("UPDATE users SET status = 'Inactive' WHERE id = ?").run(user.id);
+    database.prepare("UPDATE users SET status = 'Inactive', session_version = session_version + 1 WHERE id = ?").run(user.id);
+    expect(service.getCurrentUser(login.sessionToken)).toBeNull();
+    database.prepare("UPDATE users SET status = 'Active' WHERE id = ?").run(user.id);
+    expect(service.getCurrentUser(login.sessionToken)).toBeNull();
+  });
+
+  it("invalidates a signed-in user's session when Super Admin deactivates the account", async () => {
+    const admin = await service.createManagedUser({
+      name: "Workspace Admin", username: "workspace-admin", email: "admin@example.com",
+      password: "secure-pass-9", role: "SUPER_ADMIN", status: "Active",
+    });
+    const member = await service.register(registration("Member", "member@example.com"));
+    const login = await service.login({ identifier: member.email, password: "secure-pass-9", remember: false });
+
+    const updated = service.updateManagedUser(member.id, { status: "Inactive" });
+
+    expect(updated.status).toBe("Inactive");
+    expect(service.getCurrentUser(login.sessionToken)).toBeNull();
+    expect(repository.findUserById(admin.id)?.status).toBe("Active");
+  });
+
+  it("invalidates a signed-in user's session when Super Admin changes the account role", async () => {
+    await service.createManagedUser({
+      name: "Workspace Admin", username: "workspace-admin", email: "admin@example.com",
+      password: "secure-pass-9", role: "SUPER_ADMIN", status: "Active",
+    });
+    const member = await service.register(registration("Member", "member@example.com"));
+    const login = await service.login({ identifier: member.email, password: "secure-pass-9", remember: false });
+
+    service.updateManagedUser(member.id, { role: "SUPER_ADMIN" });
+
+    expect(service.getCurrentUser(login.sessionToken)).toBeNull();
+  });
+
+  it("prevents deactivating the last active Super Admin", async () => {
+    const admin = await service.createManagedUser({
+      name: "Only Admin", username: "only-admin", email: "only-admin@example.com",
+      password: "secure-pass-9", role: "SUPER_ADMIN", status: "Active",
+    });
+
+    expect(() => service.updateManagedUser(admin.id, { status: "Inactive" }))
+      .toThrow(expect.objectContaining({ status: 409, code: "LAST_SUPER_ADMIN" }));
+    expect(repository.findUserById(admin.id)?.status).toBe("Active");
+  });
+
+  it("soft-deletes managed accounts and rejects their signed-in sessions", async () => {
+    await service.createManagedUser({
+      name: "Workspace Admin", username: "workspace-admin", email: "admin@example.com",
+      password: "secure-pass-9", role: "SUPER_ADMIN", status: "Active",
+    });
+    const member = await service.register(registration("Member", "member@example.com"));
+    const login = await service.login({ identifier: member.email, password: "secure-pass-9", remember: false });
+
+    const deleted = service.deleteManagedUser(member.id);
+
+    expect(deleted.status).toBe("Deleted");
+    expect(repository.findUserById(member.id)).toMatchObject({ status: "Inactive", deletedAt: expect.any(Number) });
     expect(service.getCurrentUser(login.sessionToken)).toBeNull();
   });
 });

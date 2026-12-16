@@ -1,24 +1,22 @@
 import type { AuthRole } from "./types";
 
-const pageSlugByRole: Record<AuthRole, string> = {
-  user: "user",
-  superadmin: "admin",
-  editor: "editor",
-  viewer: "viewer",
+const pagePathByRole: Record<AuthRole, string> = {
+  GENERAL_USER: "/pages",
+  SUPER_ADMIN: "/admin/pages",
 };
 
-const roleByPageSlug: Record<string, AuthRole> = {
-  user: "user",
-  admin: "superadmin",
-  superadmin: "superadmin",
-  editor: "editor",
-  viewer: "viewer",
+const roleByLegacyPagesSlug: Record<string, AuthRole> = {
+  user: "GENERAL_USER",
+  editor: "GENERAL_USER",
+  viewer: "GENERAL_USER",
+  admin: "SUPER_ADMIN",
+  superadmin: "SUPER_ADMIN",
 };
 
 export function authRoleFromPagesSlug(slug: string): AuthRole | undefined {
-  return roleByPageSlug[slug];
+  return roleByLegacyPagesSlug[slug];
 }
 
 export function rolePagesPath(role: AuthRole): string {
-  return `/${pageSlugByRole[role]}/pages`;
+  return pagePathByRole[role];
 }

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { SESSION_COOKIE } from "../../features/auth/constants";
 import type { AuthUser } from "../../features/auth/types";
 import { rolePagesPath } from "../../features/auth/role-routes";
+import { isActiveSuperAdmin } from "./authorization";
 import { getAuthService } from "./runtime";
 
 export async function getServerAuthUser(): Promise<AuthUser | null> {
@@ -21,6 +22,12 @@ export async function requireServerAuthUser() {
 
 export function requireSuperAdmin(user: AuthUser) {
   if (user.status !== "Active") redirect("/login");
-  if (user.role !== "superadmin") redirect(rolePagesPath(user.role));
+  if (!isActiveSuperAdmin(user)) redirect(rolePagesPath(user.role));
+  return user;
+}
+
+export function requireGeneralUser(user: AuthUser) {
+  if (user.status !== "Active") redirect("/login");
+  if (isActiveSuperAdmin(user)) redirect(rolePagesPath(user.role));
   return user;
 }
