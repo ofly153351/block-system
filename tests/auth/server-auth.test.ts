@@ -22,6 +22,7 @@ import { connection } from "next/server";
 const activeUser: AuthUser = {
   id: "user-1",
   name: "Riley Editor",
+  username: "riley.editor",
   email: "riley@example.com",
   role: "viewer",
   status: "Active",

@@ -24,6 +24,28 @@ All endpoints are implemented with Next.js App Router Route Handlers in this app
 
 `fields` is omitted when an error does not belong to a specific input.
 
+## `GET /api/users` and `POST /api/users`
+
+These workspace user-management operations require an active Super Admin session in the `block_system_session` cookie. `POST` also requires a same-origin `Origin` header.
+
+`GET /api/users` returns every workspace user's safe profile, including `name`, `username`, `email`, `role`, `status`, and `createdAt`. Passwords and password hashes are never returned.
+
+`POST /api/users` creates an active user and accepts:
+
+```json
+{
+  "name": "Priya Nair",
+  "username": "priya.nair",
+  "email": "priya@example.com",
+  "password": "secure-pass-9",
+  "role": "user"
+}
+```
+
+`name` is required (1–100 characters); `username` is required (3–30 letters, numbers, periods, underscores, or hyphens) and is case-insensitively unique; `email` must be a valid, case-insensitively unique email; `password` follows the registration password rules; `role` must be one of `user`, `superadmin`, `editor`, or `viewer`. Email and username are normalized to lowercase, and status is assigned as `Active` by the server.
+
+Success returns `201 Created` with `{ "user": { ...safe profile } }`. Validation returns `400 VALIDATION_ERROR`; duplicate email or username returns `409 EMAIL_EXISTS` or `409 USERNAME_EXISTS`; missing/invalid authentication returns `401 UNAUTHENTICATED`; a non-Super Admin receives `403 FORBIDDEN`.
+
 ## `POST /api/auth/register`
 
 Create an account. Authentication is not required. The server always assigns `user` and `Active`; role/status fields are not accepted from callers.
@@ -43,7 +65,7 @@ Headers: `Content-Type: application/json`, `Accept: application/json`, and same-
 
 Validation:
 
-- `name`: required, trimmed, 1–100 characters.
+- `name`: required, trimmed, 1–100 characters; it is also the account's initial username and must be case-insensitively unique. The stored username is lowercased.
 - `email`: required, valid email, maximum 254 characters; normalized to lowercase before lookup and storage.
 - `password`: 8–72 characters, at least one number or one of `!@#$%^&*(),.?\":{}|<>_-+=`, and at most 72 UTF-8 bytes for bcrypt compatibility.
 - `termsAccepted`: must be `true`.
@@ -56,6 +78,7 @@ Validation:
   "user": {
     "id": "c4967b12-77fc-4da5-baf5-e38ed1c8515f",
     "name": "Riley Editor",
+    "username": "riley editor",
     "email": "riley@example.com",
     "role": "user",
     "status": "Active",
@@ -71,6 +94,7 @@ Registration does not create a login token. After successful registration, the U
 - `400 VALIDATION_ERROR` — invalid, missing, or unknown fields. `error.fields` identifies input errors.
 - `403 ORIGIN_FORBIDDEN` — missing, malformed, or cross-origin `Origin`.
 - `409 EMAIL_EXISTS` — normalized email is already registered.
+- `409 USERNAME_EXISTS` — normalized username is already registered.
 - `413 PAYLOAD_TOO_LARGE` — body exceeds 16 KiB.
 - `415 UNSUPPORTED_MEDIA_TYPE` — request is not JSON.
 - `429 RATE_LIMITED` — registration rate limit exceeded; includes `Retry-After` in seconds.
@@ -101,6 +125,7 @@ Headers: `Content-Type: application/json`, `Accept: application/json`, and same-
   "user": {
     "id": "c4967b12-77fc-4da5-baf5-e38ed1c8515f",
     "name": "Riley Editor",
+    "username": "riley editor",
     "email": "riley@example.com",
     "role": "user",
     "status": "Active",
@@ -132,6 +157,7 @@ Return the current authenticated user's safe profile. The `block_system_session`
   "user": {
     "id": "c4967b12-77fc-4da5-baf5-e38ed1c8515f",
     "name": "Riley Editor",
+    "username": "riley editor",
     "email": "riley@example.com",
     "role": "user",
     "status": "Active",
@@ -187,8 +213,8 @@ There is no per-token server-side revocation after logout. Keep this trade-off i
 ## Persistence, rate limiting, and deployment
 
 - Storage uses `better-sqlite3` behind the auth repository/service layer. The default database is `data/auth.sqlite` relative to the process working directory. `AUTH_DATABASE_PATH` may provide an absolute path or a path relative to the `data/` directory; `:memory:` is intended for tests only. The database retains users and password hashes; JWTs and rate-limit counters are not stored in SQLite.
-- Schema migration version 1 preserves `users` and drops the legacy `sessions` and `auth_rate_limits` tables. The migration runs transactionally on repository initialization. Back up and protect the database file because it contains password hashes and user data.
+- Schema migrations run transactionally on repository initialization. Version 1 preserves `users` and drops the legacy `sessions` and `auth_rate_limits` tables; version 3 adds a case-insensitively unique nullable `username` column for admin-managed accounts. Existing/public-registration accounts continue to use their `name` as the username fallback. Back up and protect the database file because it contains password hashes and user data.
 - Routes use the Node.js runtime; this implementation is not Edge-compatible. SQLite persistence requires a durable filesystem. An ephemeral serverless filesystem loses the database on restart, and multiple independent instances do not share one file; use a durable single-host volume or replace the repository with a shared database before such deployment.
 - Login is limited to 10 requests per 15 minutes per client-address bucket; registration to 5 per hour. Rate-limit counters are held in a bounded process-local map, so they reset on restart and are not shared across instances. When the bucket map is full, new addresses are temporarily rejected rather than evicting active limits. For multi-instance production, enforce limits at a trusted edge/reverse proxy. The bucket key is SHA-256 hashed. The app reads `x-real-ip`, then the first `x-forwarded-for` address; production reverse proxies must overwrite/normalize these headers, and the app origin must not be directly reachable by untrusted clients. Next.js `NextRequest` does not expose the peer IP in this version, so the app cannot independently verify forwarded-address headers. If no address header exists, requests share the `unknown` bucket.
 - The `proxy.ts` check is only an early redirect for missing cookies. Protected pages also validate the session with the auth service at request time; role authorization for `/admin/users` is performed server-side. Do not use cookie presence or a client-supplied role as authorization.
-- No email provider, email verification, password reset, or user-management API is configured by these auth endpoints.
+- No email provider, email verification, or password reset is configured. Super Admins can create and list workspace users through `/api/users`; account credentials must be shared with the new user through a secure channel.

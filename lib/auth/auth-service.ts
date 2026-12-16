@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { authContent } from "../../features/auth/content";
-import { loginSchema, registerSchema, type LoginInput, type RegisterInput } from "../../features/auth/schemas";
+import { createManagedUserSchema, loginSchema, registerSchema, type CreateManagedUserInput, type LoginInput, type RegisterInput } from "../../features/auth/schemas";
 import type { AuthRepository, StoredUser } from "../db/auth-repository";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -24,6 +24,7 @@ export class AuthError extends Error {
 export interface PublicUser {
   id: string;
   name: string;
+  username: string;
   email: string;
   role: StoredUser["role"];
   status: StoredUser["status"];
@@ -109,6 +110,7 @@ function toPublicUser(user: StoredUser): PublicUser {
   return {
     id: user.id,
     name: user.name,
+    username: user.username ?? user.name,
     email: user.email,
     role: user.role,
     status: user.status,
@@ -131,11 +133,15 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
       const data = registerSchema.parse(input);
       const existing = repository.findUserByEmail(data.email);
       if (existing) throw new AuthError(authContent.apiErrors.duplicateEmail, 409, "EMAIL_EXISTS");
+      if (repository.isUsernameTaken(data.name)) {
+        throw new AuthError(authContent.apiErrors.duplicateUsername, 409, "USERNAME_EXISTS");
+      }
 
       const timestamp = now();
       const user = {
         id: randomUUID(),
         name: data.name,
+        username: data.name.toLowerCase(),
         email: data.email,
         passwordHash: await bcrypt.hash(data.password, rounds),
         role: "user" as const,
@@ -145,7 +151,43 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
       try {
         return toPublicUser(repository.createUser(user));
       } catch (error) {
-        if (isUniqueConstraint(error)) throw new AuthError(authContent.apiErrors.duplicateEmail, 409, "EMAIL_EXISTS");
+        if (isUniqueConstraint(error)) {
+          const isUsernameConflict = String(error).includes("users.username");
+          const message = isUsernameConflict ? authContent.apiErrors.duplicateUsername : authContent.apiErrors.duplicateEmail;
+          throw new AuthError(message, 409, isUsernameConflict ? "USERNAME_EXISTS" : "EMAIL_EXISTS");
+        }
+        throw error;
+      }
+    },
+
+    async createManagedUser(input: CreateManagedUserInput): Promise<PublicUser> {
+      const data = createManagedUserSchema.parse(input);
+      if (repository.findUserByEmail(data.email)) {
+        throw new AuthError(authContent.apiErrors.duplicateEmail, 409, "EMAIL_EXISTS");
+      }
+      if (repository.isUsernameTaken(data.username)) {
+        throw new AuthError(authContent.apiErrors.duplicateUsername, 409, "USERNAME_EXISTS");
+      }
+
+      const timestamp = now();
+      try {
+        const user = repository.createUser({
+          id: randomUUID(),
+          name: data.name,
+          username: data.username,
+          email: data.email,
+          passwordHash: await bcrypt.hash(data.password, rounds),
+          role: data.role,
+          status: "Active",
+          createdAt: timestamp,
+        });
+        return toPublicUser(user);
+      } catch (error) {
+        if (isUniqueConstraint(error)) {
+          const isUsernameConflict = String(error).includes("users.username");
+          const message = isUsernameConflict ? authContent.apiErrors.duplicateUsername : authContent.apiErrors.duplicateEmail;
+          throw new AuthError(message, 409, isUsernameConflict ? "USERNAME_EXISTS" : "EMAIL_EXISTS");
+        }
         throw error;
       }
     },
@@ -175,6 +217,10 @@ export function createAuthService(repository: AuthRepository, options: AuthServi
         return null;
       }
       return toPublicUser(user);
+    },
+
+    listUsers(): PublicUser[] {
+      return repository.listUsers().map(toPublicUser);
     },
   };
 }

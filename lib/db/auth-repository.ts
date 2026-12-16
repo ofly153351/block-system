@@ -7,6 +7,7 @@ export type UserStatus = "Active" | "Inactive";
 export interface StoredUser {
   id: string;
   name: string;
+  username: string | null;
   email: string;
   passwordHash: string;
   role: UserRole;
@@ -20,6 +21,7 @@ function mapUser(row: Record<string, unknown> | undefined): StoredUser | null {
   return {
     id: String(row.id),
     name: String(row.name),
+    username: typeof row.username === "string" ? row.username : null,
     email: String(row.email),
     passwordHash: String(row.password_hash),
     role: row.role as UserRole,
@@ -32,7 +34,7 @@ function mapUser(row: Record<string, unknown> | undefined): StoredUser | null {
 export function createAuthRepository(database: Database.Database) {
   database.pragma("foreign_keys = ON");
   const schemaVersion = Number(database.pragma("user_version", { simple: true }));
-  if (schemaVersion > 2) throw new Error(`Unsupported auth database schema version: ${schemaVersion}`);
+  if (schemaVersion > 3) throw new Error(`Unsupported auth database schema version: ${schemaVersion}`);
 
   if (schemaVersion < 1) {
     const migrate = database.transaction(() => {
@@ -93,26 +95,49 @@ export function createAuthRepository(database: Database.Database) {
     migrateRoles();
   }
 
+  if (schemaVersion < 3) {
+    const migrateUsernames = database.transaction(() => {
+      database.exec(`
+        ALTER TABLE users ADD COLUMN username TEXT;
+        CREATE UNIQUE INDEX users_username_unique
+          ON users(username COLLATE NOCASE) WHERE username IS NOT NULL;
+      `);
+      database.pragma("user_version = 3");
+    });
+    migrateUsernames();
+  }
+
   const userByEmail = database.prepare("SELECT * FROM users WHERE email = ? COLLATE NOCASE");
+  const userByUsername = database.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE");
   const userByName = database.prepare("SELECT * FROM users WHERE name = ? COLLATE NOCASE");
   const userById = database.prepare("SELECT * FROM users WHERE id = ?");
+  const allUsers = database.prepare("SELECT * FROM users ORDER BY created_at DESC, id");
+  const usernameTaken = database.prepare("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE OR name = ? COLLATE NOCASE LIMIT 1");
 
   return {
     findUserByEmail(email: string) {
       return mapUser(userByEmail.get(email) as Record<string, unknown> | undefined);
     },
     findUserByUsername(username: string) {
+      const exactUsername = userByUsername.get(username) as Record<string, unknown> | undefined;
+      if (exactUsername) return mapUser(exactUsername);
       const matches = userByName.all(username) as Record<string, unknown>[];
       return matches.length === 1 ? mapUser(matches[0]) : null;
+    },
+    isUsernameTaken(username: string) {
+      return Boolean(usernameTaken.get(username, username));
+    },
+    listUsers() {
+      return (allUsers.all() as Record<string, unknown>[]).map((row) => mapUser(row)!);
     },
     findUserById(id: string) {
       return mapUser(userById.get(id) as Record<string, unknown> | undefined);
     },
-    createUser(user: Omit<StoredUser, "createdAt" | "updatedAt"> & { createdAt: number }) {
+    createUser(user: Omit<StoredUser, "createdAt" | "updatedAt" | "username"> & { createdAt: number; username?: string | null }) {
       database.prepare(`
-        INSERT INTO users (id, name, email, password_hash, role, status, created_at, updated_at)
-        VALUES (@id, @name, @email, @passwordHash, @role, @status, @createdAt, @createdAt)
-      `).run(user);
+        INSERT INTO users (id, name, username, email, password_hash, role, status, created_at, updated_at)
+        VALUES (@id, @name, @username, @email, @passwordHash, @role, @status, @createdAt, @createdAt)
+      `).run({ ...user, username: user.username ?? null });
       return this.findUserById(user.id)!;
     },
   };

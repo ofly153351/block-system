@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 const viewer: AuthUser = {
   id: "user-1",
   name: "Riley Editor",
+  username: "riley.editor",
   email: "riley@example.com",
   role: "viewer",
   status: "Active",
@@ -47,14 +48,21 @@ afterEach(() => {
 });
 
 describe("authenticated workspace", () => {
-  it("renders the admin sidebar and user directory layout", () => {
+  it("renders the admin sidebar and user directory layout", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const body = String(input) === "/api/auth/me" ? { user: { ...viewer, role: "superadmin" } } : { users: [] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
     const admin = { ...viewer, role: "superadmin" as const };
     renderAdmin(admin);
 
     expect(screen.getByRole("navigation", { name: "Admin navigation" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Pages & Sharing" })).toHaveAttribute("href", "/admin/pages");
-    expect(screen.getByRole("heading", { name: "User Management" })).toBeInTheDocument();
-    expect(screen.getByText("No users found")).toBeInTheDocument();
+    const header = screen.getByRole("heading", { name: "User Management" }).parentElement?.parentElement;
+    expect(header).toHaveClass("admin-header", { exact: true });
+    expect(header).toHaveAttribute("data-role", "superadmin");
+
+    expect(await screen.findByText("No users found")).toBeInTheDocument();
   });
 
   it("shows a Viewer read-only state without administrative navigation", async () => {
@@ -65,19 +73,27 @@ describe("authenticated workspace", () => {
     renderWorkspace(viewer);
 
     expect(await screen.findByText("You have read-only access to this workspace.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "My Pages" }).parentElement?.parentElement).toHaveAttribute("data-role", "viewer");
     expect(screen.queryByRole("link", { name: "User Management" })).not.toBeInTheDocument();
   });
 
   it("invalidates the server session and navigates to sign-in on logout", async () => {
     const user = userEvent.setup();
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") return new Response(JSON.stringify({ success: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+    let loggedOut = false;
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        loggedOut = true;
+        return new Response(JSON.stringify({ success: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (loggedOut) return new Response(JSON.stringify({ error: { code: "UNAUTHENTICATED", message: "Sign in required." } }), { status: 401 });
       return new Response(JSON.stringify({ user: viewer }), { status: 200, headers: { "Content-Type": "application/json" } });
-    }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
     renderWorkspace(viewer);
 
     await user.click(await screen.findByRole("button", { name: "Log out" }));
 
     expect(replace).toHaveBeenCalledWith("/login");
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/auth/me")).toHaveLength(1);
   });
 });

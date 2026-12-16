@@ -12,6 +12,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 const admin: AuthUser = {
   id: "admin-1",
   name: "Admin User",
+  username: "admin.user",
   email: "admin@example.com",
   role: "superadmin",
   status: "Active",
@@ -33,7 +34,10 @@ describe("admin page management", () => {
 
     render(<QueryClientProvider client={queryClient}><PageManagementPanel initialUser={admin} /><Toaster /></QueryClientProvider>);
 
-    expect(screen.getByRole("heading", { name: "Pages & Sharing" })).toBeInTheDocument();
+    const header = screen.getByRole("heading", { name: "Pages & Sharing" }).parentElement?.parentElement;
+    expect(header).toHaveClass("admin-header", { exact: true });
+    expect(header).toHaveAttribute("data-role", "superadmin");
+
     expect(screen.getByRole("heading", { name: "All Pages" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Create or Rename Page" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Share & Permissions" })).toBeInTheDocument();

@@ -8,6 +8,8 @@ let registerPost: Handler;
 let loginPost: Handler;
 let currentUserGet: Handler;
 let logoutPost: Handler;
+let usersGet: Handler;
+let usersPost: Handler;
 let database: import("better-sqlite3").Database;
 
 const sameOrigin = { origin: "http://localhost:3000", "content-type": "application/json", "x-real-ip": "198.51.100.22" };
@@ -27,11 +29,14 @@ beforeAll(async () => {
   const loginRoute = await import("../../app/api/auth/login/route");
   const meRoute = await import("../../app/api/auth/me/route");
   const logoutRoute = await import("../../app/api/auth/logout/route");
+  const usersRoute = await import("../../app/api/users/route");
   const { getAuthDatabase } = await import("../../lib/db/connection");
   registerPost = registerRoute.POST;
   loginPost = loginRoute.POST;
   currentUserGet = meRoute.GET;
   logoutPost = logoutRoute.POST;
+  usersGet = usersRoute.GET;
+  usersPost = usersRoute.POST;
   database = getAuthDatabase();
 });
 
@@ -50,6 +55,57 @@ describe("authentication route handlers", () => {
     expect(body.user).not.toHaveProperty("passwordHash");
     const storedPassword = database.prepare("SELECT password_hash FROM users WHERE email = ?").get("riley@example.com") as { password_hash: string };
     expect(bcrypt.getRounds(storedPassword.password_hash)).toBeGreaterThanOrEqual(10);
+  });
+
+  it("allows only Super Admins to create users and lists the created username and email", async () => {
+    const unauthenticatedDirectory = await usersGet(request("/api/users", "GET"));
+    await registerPost(request("/api/auth/register", "POST", {
+      name: "Riley Editor",
+      email: "riley@example.com",
+      password: "secure-pass-9",
+      termsAccepted: true,
+    }));
+    const regularLogin = await loginPost(request("/api/auth/login", "POST", {
+      identifier: "riley@example.com",
+      password: "secure-pass-9",
+      remember: false,
+    }));
+    const regularToken = regularLogin.cookies.get(SESSION_COOKIE)!.value;
+    const payload = {
+      name: "Priya Nair",
+      username: "Priya.Nair",
+      email: "PRIYA@example.com",
+      password: "secure-pass-9",
+      role: "editor",
+    };
+    const denied = await usersPost(request("/api/users", "POST", payload, {
+      ...sameOrigin,
+      cookie: `${SESSION_COOKIE}=${regularToken}`,
+    }));
+    const regularDirectory = await usersGet(request("/api/users", "GET", undefined, {
+      cookie: `${SESSION_COOKIE}=${regularToken}`,
+    }));
+    const adminId = database.prepare("SELECT id FROM users WHERE email = ?").get("riley@example.com") as { id: string };
+    database.prepare("UPDATE users SET role = 'superadmin' WHERE id = ?").run(adminId.id);
+
+    const createdResponse = await usersPost(request("/api/users", "POST", payload, {
+      ...sameOrigin,
+      cookie: `${SESSION_COOKIE}=${regularToken}`,
+    }));
+    const createdBody = await createdResponse.json();
+    const listedResponse = await usersGet(request("/api/users", "GET", undefined, {
+      cookie: `${SESSION_COOKIE}=${regularToken}`,
+    }));
+    const listedBody = await listedResponse.json();
+
+    expect(unauthenticatedDirectory.status).toBe(401);
+    expect(denied.status).toBe(403);
+    expect(regularDirectory.status).toBe(403);
+    expect(createdResponse.status).toBe(201);
+    expect(createdBody.user).toMatchObject({ username: "priya.nair", email: "priya@example.com", role: "editor", status: "Active" });
+    expect(createdBody.user).not.toHaveProperty("passwordHash");
+    expect(listedResponse.status).toBe(200);
+    expect(listedBody.users).toContainEqual(expect.objectContaining({ username: "priya.nair", email: "priya@example.com" }));
   });
 
   it("rejects privileged role assignment and cross-origin registration", async () => {
@@ -187,17 +243,25 @@ describe("authentication route handlers", () => {
   });
 
   it("rate-limits repeated login attempts from the same client address", async () => {
+    await registerPost(request("/api/auth/register", "POST", {
+      name: "Rate Limit User",
+      email: "rate-limit@example.com",
+      password: "secure-pass-9",
+      termsAccepted: true,
+    }, { ...sameOrigin, "x-real-ip": "203.0.113.202" }));
+    database.prepare("UPDATE users SET password_hash = ? WHERE email = ?")
+      .run(bcrypt.hashSync("different-pass-9", 4), "rate-limit@example.com");
     const headers = { ...sameOrigin, "x-real-ip": "203.0.113.201" };
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const response = await loginPost(request("/api/auth/login", "POST", {
-        identifier: "unknown@example.com",
+        identifier: "rate-limit@example.com",
         password: "invalid-pass-9",
       }, headers));
       expect(response.status).toBe(401);
     }
 
     const limited = await loginPost(request("/api/auth/login", "POST", {
-      identifier: "unknown@example.com",
+      identifier: "rate-limit@example.com",
       password: "invalid-pass-9",
     }, headers));
 

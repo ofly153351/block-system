@@ -143,7 +143,7 @@ Use only the following API endpoints. Do not invent additional routes or change 
 | POST | `/api/blocks/:id/move` | Move block (`parent_id`, `after_id`, `version`) |
 | DELETE | `/api/blocks/:id` | Delete block and its descendants |
 | POST | `/api/uploads` | Upload image |
-| GET | `/api/users` | List users (`superadmin`) |
+| GET / POST | `/api/users` | List users / create a user (`superadmin`) |
 | PATCH | `/api/users/:id` | Update user (`superadmin`) |
 | GET | `/api/public/:slug` | Retrieve a published page for public read-only access |
 
@@ -160,6 +160,7 @@ Use only the following API endpoints. Do not invent additional routes or change 
 - Deleting a block must also delete its descendants.
 - Public endpoints must expose published content only and must not expose editing controls or private data.
 - Enforce authentication and role-based authorization on protected endpoints.
+- `GET /api/users` and `POST /api/users` require an active `superadmin` session. User creation accepts `name`, unique `username`, unique `email`, `password`, and `role`; the server assigns `Active` status and never returns password data.
 - Handle loading, validation, empty, success, network error, and conflict states in the UI.
 
 ## 10. Implementation Rules

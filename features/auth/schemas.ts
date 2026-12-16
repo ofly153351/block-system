@@ -37,6 +37,16 @@ export const loginSchema = z
   })
   .strict();
 
+export const createManagedUserSchema = z.object({
+  name: z.string().trim().min(1, { error: authContent.errors.managedNameRequired }).max(100, { error: authContent.errors.managedNameTooLong }),
+  username: z.string().trim().min(1, { error: authContent.errors.managedUsernameRequired }).min(3, { error: authContent.errors.managedUsernameInvalid }).max(30, { error: authContent.errors.managedUsernameInvalid })
+    .regex(/^[a-zA-Z0-9._-]+$/, { error: authContent.errors.managedUsernameInvalid })
+    .transform((username) => username.toLowerCase()),
+  email: emailSchema,
+  password: passwordSchema,
+  role: z.enum(["user", "superadmin", "editor", "viewer"]),
+}).strict();
+
 export const loginFormSchema = z.object({
   identifier: z.string().trim().min(1, { error: authContent.errors.identifierRequired }).max(254, { error: authContent.errors.identifierTooLong }),
   password: passwordLengthSchema,
@@ -65,5 +75,6 @@ export const registerFormSchema = z
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type CreateManagedUserInput = z.infer<typeof createManagedUserSchema>;
 export type LoginFormValues = z.infer<typeof loginFormSchema>;
 export type RegisterFormValues = z.infer<typeof registerFormSchema>;

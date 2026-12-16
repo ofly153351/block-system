@@ -40,11 +40,57 @@ describe("auth service", () => {
       .rejects.toMatchObject({ status: 409, code: "EMAIL_EXISTS" });
   });
 
+  it("rejects duplicate case-insensitive registration usernames", async () => {
+    await service.register(registration("Riley"));
+
+    await expect(service.register(registration("rIlEy", "other@example.com")))
+      .rejects.toMatchObject({ status: 409, code: "USERNAME_EXISTS" });
+  });
+
   it("logs in by username or email", async () => {
     await service.register(registration("Riley"));
     const byUsername = await service.login({ identifier: "Riley", password: "secure-pass-9", remember: false });
     const byEmail = await service.login({ identifier: "riley@example.com", password: "secure-pass-9", remember: false });
     expect(byUsername.user.id).toBe(byEmail.user.id);
+  });
+
+  it("creates an admin-managed user with a distinct username and email", async () => {
+    const user = await service.createManagedUser({
+      name: "Priya Nair",
+      username: "Priya.Nair",
+      email: "priya@example.com",
+      password: "secure-pass-9",
+      role: "editor",
+    });
+    const login = await service.login({ identifier: "priya.nair", password: "secure-pass-9", remember: false });
+
+    expect(user).toMatchObject({
+      name: "Priya Nair",
+      username: "priya.nair",
+      email: "priya@example.com",
+      role: "editor",
+      status: "Active",
+    });
+    expect(login.user.id).toBe(user.id);
+    expect(user).not.toHaveProperty("passwordHash");
+  });
+
+  it("rejects case-insensitive duplicate managed usernames", async () => {
+    await service.createManagedUser({
+      name: "Priya Nair",
+      username: "priya.nair",
+      email: "priya@example.com",
+      password: "secure-pass-9",
+      role: "user",
+    });
+
+    await expect(service.createManagedUser({
+      name: "Another Person",
+      username: "PRIYA.NAIR",
+      email: "another@example.com",
+      password: "secure-pass-9",
+      role: "user",
+    })).rejects.toMatchObject({ status: 409, code: "USERNAME_EXISTS" });
   });
 
   it("rejects invalid credentials and inactive users", async () => {

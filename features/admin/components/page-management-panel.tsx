@@ -1,14 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { toast } from "sonner";
-import { appContent } from "../../../app/content";
+import { AdminSidebar } from "./admin-sidebar";
+import { PageHeader } from "../../../components/layout/page-header";
 import { useCurrentUser, useLogoutMutation } from "../../auth/hooks/use-auth";
 import { AuthApiError } from "../../auth/services/auth-api";
 import type { AuthUser } from "../../auth/types";
-import { rolePagesPath } from "../../auth/role-routes";
 import { pageManagementContent as content } from "../content";
 
 export function PageManagementPanel({ initialUser }: { initialUser: AuthUser }) {
@@ -35,34 +34,22 @@ export function PageManagementPanel({ initialUser }: { initialUser: AuthUser }) 
 
   return (
     <main className="admin-shell">
-      <aside className="admin-sidebar">
-        <div className="admin-sidebar-top">
-          <Link className="admin-brand" href={rolePagesPath(user.role)}>
-            <span className="admin-brand-mark" aria-hidden="true">S</span>
-            <span><strong>{appContent.brand}</strong><small>docs-prod</small></span>
-          </Link>
-          <nav className="admin-nav" aria-label={content.navigation}>
-            <Link href={rolePagesPath(user.role)}>{content.editor}</Link>
-            <Link href={rolePagesPath(user.role)} aria-current="page">{content.title}</Link>
-            <Link href="/admin/users">{content.users}</Link>
-          </nav>
-        </div>
-        <div className="admin-profile">
-          <span className="admin-avatar" aria-hidden="true">{user.name.slice(0, 1).toUpperCase()}</span>
-          <span><strong>{user.name}</strong><small>{content.adminRole}</small></span>
-          <button type="button" onClick={handleLogout} disabled={logout.isPending} aria-label={logout.isPending ? content.signOutPending : content.signOut}>↪</button>
-        </div>
-      </aside>
+      <AdminSidebar activeItem="pages" user={user} isLoggingOut={logout.isPending} onLogout={handleLogout} />
 
       <section className="admin-main">
-        <header className="admin-header page-admin-header">
-          <div><h1>{content.title}</h1><p>{content.description}</p></div>
-          <div className="page-admin-header-actions">
-            <span className="admin-only-badge">{content.adminOnly}</span>
-            <button className="page-admin-secondary" type="button" disabled title={content.unavailableAction}>{content.unpublish}</button>
-            <button className="page-admin-danger" type="button" disabled title={content.unavailableAction}>{content.delete}</button>
-          </div>
-        </header>
+        <PageHeader
+          role={user.role}
+          variant="admin"
+          title={content.title}
+          description={content.description}
+          actions={
+            <>
+              <span className="admin-only-badge">{content.adminOnly}</span>
+              <button className="page-admin-secondary" type="button" disabled title={content.unavailableAction}>{content.unpublish}</button>
+              <button className="page-admin-danger" type="button" disabled title={content.unavailableAction}>{content.delete}</button>
+            </>
+          }
+        />
 
         <div className="page-admin-content">
           <p className="page-admin-unavailable" role="status">{content.unavailable}</p>

@@ -7,14 +7,15 @@ import type { AuthUser } from "../types";
 
 export const currentUserQueryKey = ["auth", "current-user"] as const;
 
-export function useCurrentUser(initialUser?: AuthUser) {
-  return useQuery({
+export function useCurrentUser(initialUser?: AuthUser, enabled = true) {
+  return useQuery<AuthUser | null>({
     queryKey: currentUserQueryKey,
     queryFn: authApi.currentUser,
     initialData: initialUser,
     initialDataUpdatedAt: initialUser ? 0 : undefined,
     staleTime: 0,
     retry: false,
+    enabled,
   });
 }
 
@@ -47,7 +48,7 @@ export function useLogoutMutation() {
     retry: false,
     onSuccess: async () => {
       await queryClient.cancelQueries({ queryKey: currentUserQueryKey });
-      queryClient.removeQueries({ queryKey: currentUserQueryKey });
+      queryClient.setQueryData<AuthUser | null>(currentUserQueryKey, null);
     },
   });
 }
